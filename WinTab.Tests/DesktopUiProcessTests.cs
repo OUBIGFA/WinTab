@@ -121,8 +121,15 @@ internal static class DesktopUiProcessTests
         public JsonElement[] Replies()
         {
             if (!File.Exists(_results)) return [];
+            // The peer may still be appending a reply while we check for the first one.
+            // Share the writer's handle and only parse newline-terminated, complete records.
+            using var stream = new FileStream(_results, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            using var reader = new StreamReader(stream, Encoding.UTF8);
+            var text = reader.ReadToEnd();
+            var lastNewline = text.LastIndexOf('\n');
+            if (lastNewline < 0) return [];
             var replies = new List<JsonElement>();
-            foreach (var line in File.ReadAllLines(_results, Encoding.UTF8))
+            foreach (var line in text[..lastNewline].Split('\n'))
                 if (line.Length != 0) { using var document = JsonDocument.Parse(line); replies.Add(document.RootElement.Clone()); }
             return replies.ToArray();
         }
