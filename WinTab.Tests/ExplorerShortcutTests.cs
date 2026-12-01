@@ -7,6 +7,7 @@ using System.Windows.Threading;
 using WinTab.Helpers;
 using WinTab.Hooks;
 using WinTab.Managers;
+using WinTab.WinAPI;
 
 internal static class ExplorerShortcutTests
 {
@@ -20,7 +21,11 @@ internal static class ExplorerShortcutTests
         yield return ("session group shortcut delivery does not depend on its originating window", () => QueuedDelivery(false));
         yield return ("session shortcut disposal cancels queued global recovery", () => QueuedDelivery(true));
         yield return ("session shortcuts preserve consumed key-up across focus changes", Release);
-        yield return ("session shortcuts ignore injected input and extra modifiers", NonMatching);
+        yield return ("session shortcuts accept simulated default and custom recovery chords", SimulatedRecovery);
+        yield return ("session shortcuts keep simulated recovery scoped and allow chord entry", SimulatedScope);
+        yield return ("session shortcuts own repeats and releases across physical and simulated input", MixedInput);
+        yield return ("session shortcuts ignore only WinTab helper input without disturbing held keys", OwnInput);
+        yield return ("session shortcuts ignore extra modifiers", NonMatching);
         yield return ("session recovery settings default on without enabling automatic restore", Defaults);
         yield return ("session recovery shortcut defaults apply to configurations without shortcut fields", MissingShortcutDefaults);
         yield return ("session recovery default Alt shortcuts survive a storage round-trip", DefaultPersistence);
@@ -145,8 +150,6 @@ internal static class ExplorerShortcutTests
         var controller = Controller();
         foreach (var key in new[] { 'E', 'W' })
         {
-            Check.That(!controller.Handle(key, true, DefaultModifiers, true, true, out var injected) && injected == null,
-                "Injected keys never trigger either recovery action.");
             foreach (var extra in new[] { ShortcutModifiers.Control, ShortcutModifiers.Shift, ShortcutModifiers.Windows })
             {
                 Check.That(!controller.Handle(key, true, DefaultModifiers | extra, false, false, out var action) && action == null,
@@ -158,6 +161,99 @@ internal static class ExplorerShortcutTests
             }
         }
         Check.That(!controller.Handle('X', true, DefaultModifiers, true, false, out _), "Unrelated shortcuts pass through.");
+        return Task.CompletedTask;
+    }
+
+    private static Task SimulatedRecovery()
+    {
+        foreach (var text in new[] { "Alt+W", "Ctrl+Shift+T", "Ctrl+Alt+F8" })
+        foreach (var group in new[] { false, true })
+        {
+            ExplorerShortcut.TryParse(text, out var shortcut);
+            var controller = new ExplorerShortcutDispatch
+            {
+                Group = group ? shortcut : null,
+                Tab = group ? null : shortcut
+            };
+            var expected = group ? SessionAction.RestoreGroup : SessionAction.ReopenTab;
+            // Mouse gestures and automation tools send injected key-down/up pairs through Windows.
+            for (var press = 0; press < 2; press++)
+            {
+                Check.That(controller.Handle(shortcut.Key, true, shortcut.Modifiers, !group, true, out var action) && action == expected,
+                    "Simulated recovery must work on each fresh press: " + text);
+                Check.That(controller.Handle(shortcut.Key, true, shortcut.Modifiers, !group, true, out var repeat) && repeat == null,
+                    "A repeated simulated key-down must not recover more history.");
+                Check.That(controller.Handle(shortcut.Key, false, ShortcutModifiers.None, false, true, out var release) && release == null,
+                    "A simulated release must clear the press even after modifiers and focus change.");
+            }
+        }
+        return Task.CompletedTask;
+    }
+
+    private static Task SimulatedScope()
+    {
+        ExplorerShortcut.TryParse("Ctrl+Shift+T", out var shortcut);
+        var controller = new ExplorerShortcutDispatch { Tab = shortcut };
+        Check.That(!controller.Handle('T', true, shortcut.Modifiers, false, true, out var browser) && browser == null,
+            "Simulated Ctrl+Shift+T must remain available to browsers.");
+        Check.That(!controller.Handle('T', false, ShortcutModifiers.None, false, true, out _),
+            "The browser must also receive the simulated key release.");
+        controller.Group = shortcut;
+        foreach (var modifiers in new[] { shortcut.Modifiers, shortcut.Modifiers | ShortcutModifiers.Windows })
+        {
+            Check.That(!controller.Handle('T', true, modifiers, true, true, out var editing, suppressCommands: true) && editing == null,
+                "Simulated chords entered in settings must not execute recovery.");
+            controller.Handle('T', false, ShortcutModifiers.None, true, true, out _);
+        }
+        Check.That(!controller.Handle('T', true, shortcut.Modifiers | ShortcutModifiers.Windows, true, true, out var extra) && extra == null,
+            "An extra Windows modifier must not trigger simulated recovery.");
+        controller.Handle('T', false, ShortcutModifiers.None, true, true, out _);
+        controller.Group = controller.Tab = null;
+        Check.That(!controller.Handle('T', true, shortcut.Modifiers, true, true, out var disabled) && disabled == null,
+            "Disabled shortcuts must pass simulated input through.");
+        return Task.CompletedTask;
+    }
+
+    private static Task MixedInput()
+    {
+        foreach (var injectedDown in new[] { false, true })
+        {
+            var controller = Controller();
+            Check.That(controller.Handle('W', true, DefaultModifiers, true, injectedDown, out var action) && action == SessionAction.ReopenTab,
+                "Either input source may start the shortcut.");
+            Check.That(controller.Handle('W', true, DefaultModifiers, true, !injectedDown, out var repeat) && repeat == null,
+                "Switching input sources while a key is held must not execute twice.");
+            Check.That(controller.Handle('W', false, ShortcutModifiers.None, false, !injectedDown, out _),
+                "Either input source may release a consumed key.");
+            Check.That(controller.Handle('W', true, DefaultModifiers, true, injectedDown, out var next) && next == SessionAction.ReopenTab,
+                "A mixed-source release must not leave the shortcut stuck.");
+        }
+        return Task.CompletedTask;
+    }
+
+    private static Task OwnInput()
+    {
+        ExplorerShortcut.TryParse("Ctrl+F23", out var shortcut);
+        var controller = new ExplorerShortcutDispatch { Group = shortcut };
+        var down = KeyboardSimulator.CreateKeyInput(VirtualKey.F23, KeyEventFlags.KeyDown).Data.Keyboard;
+        var up = KeyboardSimulator.CreateKeyInput(VirtualKey.F23, KeyEventFlags.KeyUp).Data.Keyboard;
+        Check.That(down.dwExtraInfo != 0 && down.dwExtraInfo == up.dwExtraInfo,
+            "Both halves of WinTab's foreground helper must carry the same input marker.");
+        foreach (var input in new[] { down, up })
+            Check.That(!controller.Handle((int)input.wVk, input.dwFlags == KeyEventFlags.KeyDown, shortcut.Modifiers,
+                false, true, out var helper, extraInfo: input.dwExtraInfo) && helper == null,
+                "WinTab's own helper must pass through without invoking or holding recovery.");
+        Check.That(controller.Handle(shortcut.Key, true, shortcut.Modifiers, false, true, out var external, extraInfo: 123) &&
+            external == SessionAction.RestoreGroup, "Other tools may provide their own extra information.");
+        Check.That(!controller.Handle(shortcut.Key, false, ShortcutModifiers.None, false, true, out _, extraInfo: up.dwExtraInfo),
+            "An internal helper release must not release an externally held shortcut.");
+        Check.That(controller.Handle(shortcut.Key, true, shortcut.Modifiers, false, true, out var repeat, extraInfo: 123) && repeat == null,
+            "Internal helper input must not reset repeat suppression.");
+        Check.That(controller.Handle(shortcut.Key, false, ShortcutModifiers.None, false, true, out _, extraInfo: 123),
+            "The originating tool can release the key normally.");
+        Check.That(controller.Handle(shortcut.Key, true, shortcut.Modifiers, false, false, out var physical,
+            extraInfo: down.dwExtraInfo) && physical == SessionAction.RestoreGroup,
+            "The marker alone must not filter a physical key.");
         return Task.CompletedTask;
     }
     private static Task Defaults()

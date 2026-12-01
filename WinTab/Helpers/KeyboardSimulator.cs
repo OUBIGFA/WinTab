@@ -16,7 +16,7 @@ public static class KeyboardSimulator
         WinApi.SendInput((uint)inputs.Length, inputs, Marshal.SizeOf(typeof(INPUT)));
     }
 
-    private static INPUT CreateKeyInput(VirtualKey keyCode, KeyEventFlags flags)
+    internal static INPUT CreateKeyInput(VirtualKey keyCode, KeyEventFlags flags)
     {
         var wScan = (ushort)(WinApi.MapVirtualKey((uint)keyCode, 0) & 0xFFU);
         return new INPUT
@@ -28,7 +28,10 @@ public static class KeyboardSimulator
                 {
                     wVk = keyCode,
                     wScan = wScan,
-                    dwFlags = flags
+                    dwFlags = flags,
+                    // Share WinTab's input marker so recovery ignores our foreground-activation
+                    // keystroke without rejecting gestures and automation from other applications.
+                    dwExtraInfo = MouseSimulator.InjectionSignature
                 }
             }
         };

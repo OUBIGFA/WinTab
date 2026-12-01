@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using WinTab.Helpers;
 
 namespace WinTab.Hooks;
 
@@ -74,10 +75,12 @@ internal sealed class ExplorerShortcutDispatch
     }
 
     public bool Handle(int key, bool down, ShortcutModifiers modifiers, bool explorer, bool injected,
-        out SessionAction? action, bool suppressCommands = false)
+        out SessionAction? action, bool suppressCommands = false, nuint extraInfo = 0)
     {
         action = null;
-        if (injected) return false;
+        // SendInput/keybd_event from gesture tools are user commands. Only WinTab's own
+        // helper input (for example F23 during foreground activation) must not re-enter recovery.
+        if (injected && extraInfo == MouseSimulator.InjectionSignature) return false;
         if (!down)
         {
             _pressed.Remove(key);

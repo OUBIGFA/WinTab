@@ -76,7 +76,7 @@ internal sealed class ExplorerSessionShortcutHook : IExplorerSessionShortcutHook
                 processId == (uint)Environment.ProcessId &&
                 Keyboard.FocusedElement is TextBoxBase { IsKeyboardFocusWithin: true });
             var consumed = _dispatch.Handle((int)key.Key, down, modifiers, explorer, (key.Flags & 0x12) != 0,
-                out var action, suppressCommands: editing);
+                out var action, suppressCommands: editing, extraInfo: key.ExtraInfo);
             if (action is { } command) QueueCommand(command, foreground);
             if (consumed) return 1;
         }
