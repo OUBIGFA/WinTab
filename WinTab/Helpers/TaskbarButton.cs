@@ -1,5 +1,6 @@
 using System;
 using System.Runtime.InteropServices;
+using WinTab.Hooks;
 using WinTab.Interop;
 
 namespace WinTab.Helpers;
@@ -38,12 +39,12 @@ internal static class TaskbarButton
             var result = InitializeAndInvoke(list.HrInit, () => action(list, hWnd));
             if (result >= 0)
                 return true;
-            System.Diagnostics.Trace.TraceWarning($"Taskbar button {operation} failed for {hWnd}: 0x{result:X8}");
+            ExplorerDebugLog.Write($"Taskbar button {operation} failed hwnd={hWnd} result=0x{result:X8}");
             return false;
         }
         catch (Exception exception) when (exception is COMException or InvalidCastException or NotSupportedException)
         {
-            System.Diagnostics.Trace.TraceWarning($"Taskbar button {operation} unavailable for {hWnd}: {exception.GetType().Name}");
+            ExplorerDebugLog.Write($"Taskbar button {operation} unavailable hwnd={hWnd} error={exception.GetType().Name}");
             return false;
         }
         finally

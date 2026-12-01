@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Threading.Tasks;
+using WinTab.Hooks;
 using WinTab.WinAPI;
 
 namespace WinTab.Helpers;
@@ -190,7 +191,6 @@ public static class ExplorerWindowVisibility
             state.Recovering = true;
             bool restored;
             var snapshot = state.Snapshot;
-            var wasToolWindow = (state.Opacity.ReadStyle(identity.Handle) & 0x80) != 0;
             if (!SetTaskbarStyle(identity.Handle, snapshot.TaskbarStyle, state.Opacity))
                 return false;
             // WS_EX_TOOLWINDOW makes a maximized preload cover the monitor instead of its work area.
@@ -203,15 +203,6 @@ public static class ExplorerWindowVisibility
                 !WinApi.SetWindowPos(identity.Handle, 0, 0, 0, 0, 0,
                     WinApi.SWP_NOMOVE | WinApi.SWP_NOSIZE | WinApi.SWP_NOZORDER | WinApi.SWP_NOACTIVATE | WinApi.SWP_FRAMECHANGED))
                 return false;
-            if (wasToolWindow && (snapshot.TaskbarStyle & 0x80) == 0 && WinApi.IsWindowVisible(identity.Handle))
-            {
-                // A frame first shown as a tool window may never have entered the taskbar's catalog.
-                // Re-register it while still transparent, preserving its size/minimized state and never
-                // activating it. Merely clearing WS_EX_TOOLWINDOW (or AddTab on newer shells) is not enough.
-                WinApi.ShowWindow(identity.Handle, 0); // SW_HIDE
-                WinApi.ShowWindow(identity.Handle, 8); // SW_SHOWNA, keep current placement without activation
-                if (!WinApi.IsWindowVisible(identity.Handle)) return false;
-            }
             if (snapshot.WasLayered)
             {
                 UpdateLayeredStyle(identity.Handle, remove: false, state.Opacity);
@@ -266,6 +257,17 @@ public static class ExplorerWindowVisibility
                 return identity.IsCurrent;
             if (!ReferenceEquals(current, state) || !identity.IsCurrent || !addButton(identity.Handle))
                 return false;
+            if ((state.Snapshot.TaskbarStyle & 0x80) == 0 && WinApi.IsWindowVisible(identity.Handle))
+            {
+                // Explorer can clear WS_EX_TOOLWINDOW itself before recovery, and newer taskbars may
+                // accept AddTab without registering anything. Always re-register an owned visible frame
+                // after the pending DeleteTab has finished, or that late removal can erase this refresh.
+                // Frames still hidden and original tool windows are left alone; SW_SHOWNA preserves placement/focus.
+                WinApi.ShowWindow(identity.Handle, 0); // SW_HIDE
+                WinApi.ShowWindow(identity.Handle, 8); // SW_SHOWNA
+                if (!WinApi.IsWindowVisible(identity.Handle)) return false;
+                ExplorerDebugLog.Write($"Taskbar native registration restored hwnd={identity.Handle}");
+            }
             if (removeCache)
                 Forget(identity);
             return true;

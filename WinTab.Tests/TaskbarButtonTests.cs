@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -10,7 +11,7 @@ using WinTab.WinAPI;
 
 /// <summary>
 /// Exercises taskbar operation results and recovery ordering with supplied operations and message-only handles.
-/// No test creates a taskbar button or changes the desktop foreground.
+/// Native show/hide checks use a private desktop; no test changes the user's taskbar or foreground.
 /// </summary>
 internal static class TaskbarButtonTests
 {
@@ -30,6 +31,85 @@ internal static class TaskbarButtonTests
         yield return ("taskbar restoration failure survives shell identity retirement", RestorationFailureSurvivesShellRetirement);
         yield return ("shell identity retirement releases windows without recovery records", ShellRetirementReleasesUntrackedIdentity);
         yield return ("busy taskbar recovery cannot hold up recovery of another window", BusyRecoveryDoesNotBlockOtherWindows);
+        const string delayed = "taskbar native registration follows a delayed removal";
+        const string cleared = "taskbar native registration survives Explorer clearing the tool style";
+        const string minimized = "taskbar native registration preserves a minimized window";
+        yield return (delayed, () => PrivateDesktopTest.Run(delayed, () => NativeRegistrationAfterRemoval(false)));
+        yield return (cleared, () => PrivateDesktopTest.Run(cleared, () => NativeRegistrationAfterRemoval(true)));
+        yield return (minimized, () => PrivateDesktopTest.Run(minimized, () => NativeRegistrationAfterRemoval(false, 7)));
+    }
+
+    private static async Task NativeRegistrationAfterRemoval(bool styleAlreadyCleared, int showCommand = 8)
+    {
+        // A real top-level HWND is needed to observe USER32's show notifications. It lives on a
+        // desktop that is never switched to; only the shell COM calls are supplied by the test.
+        using var scheduler = new StaTaskScheduler();
+        await Task.Factory.StartNew(async () =>
+        {
+            using var window = new HwndSource(new HwndSourceParameters("WinTab private taskbar window")
+            {
+                WindowStyle = 0x00cf0000,
+                Width = 320,
+                Height = 200
+            });
+            var handle = window.Handle;
+            var events = new ConcurrentQueue<string>();
+            window.AddHook((nint _, int message, nint parameter, nint _, ref bool handled) =>
+            {
+                if (message == 0x0018) // WM_SHOWWINDOW, emitted by the real native transition.
+                    events.Enqueue(parameter == 0 ? "hide" : "show");
+                return 0;
+            });
+            using var entered = new ManualResetEventSlim();
+            using var release = new ManualResetEventSlim();
+            var identity = WindowIdentity.Capture(handle);
+            var removal = ExplorerWindowVisibility.Hide(identity, _ =>
+            {
+                entered.Set();
+                if (!release.Wait(5_000)) return false;
+                events.Enqueue("delete");
+                return true;
+            });
+            try
+            {
+                Check.That(entered.Wait(2_000), "The removal must be in flight before recovery");
+                WinApi.ShowWindow(handle, showCommand); // Explorer shows a previously concealed preload.
+                if (styleAlreadyCleared)
+                    WinApi.SetWindowLong(handle, WinApi.GWL_EXSTYLE,
+                        WinApi.GetWindowLong(handle, WinApi.GWL_EXSTYLE) & ~0x80);
+                events.Clear();
+                Check.That(WinApi.GetWindowRect(handle, out var bounds), "Read the original placement");
+                var foreground = WinApi.GetForegroundWindow();
+                var placementState = WinApi.GetWindowLong(handle, -16) & 0x21000000; // WS_MINIMIZE | WS_MAXIMIZE
+                Check.That(!ExplorerWindowVisibility.Restore(identity, true, _ =>
+                {
+                    events.Enqueue("add"); // A successful but ineffective AddTab on newer shells.
+                    return true;
+                }), "Recovery must retain its record while removal is still blocked");
+                Check.That((WinApi.GetWindowLong(handle, WinApi.GWL_EXSTYLE) & WinApi.WS_EX_LAYERED) == 0,
+                    "Busy taskbar COM must not delay restoring the actual window");
+                release.Set();
+                await removal;
+                var deadline = Environment.TickCount64 + 2_000;
+                while (ExplorerWindowVisibility.Contains(handle) && Environment.TickCount64 < deadline)
+                    await Task.Delay(10);
+                Check.That(!ExplorerWindowVisibility.Contains(handle), "Recovery must finish after removal completes");
+                Check.Equal("delete,add,hide,show", string.Join(',', events),
+                    "Native taskbar registration must follow removal even if Explorer already cleared the tool style");
+                Check.That(WinApi.IsWindowVisible(handle), "The recovered window must remain visible");
+                Check.That(WinApi.GetWindowRect(handle, out var restored) && bounds.Equals(restored),
+                    "Taskbar registration must preserve window placement");
+                Check.Equal(foreground, WinApi.GetForegroundWindow(), "Recovery must not take focus");
+                Check.Equal(placementState, WinApi.GetWindowLong(handle, -16) & 0x21000000,
+                    "Recovery must preserve the minimized/maximized state");
+            }
+            finally
+            {
+                release.Set();
+                await removal;
+                ExplorerWindowVisibility.Forget(handle);
+            }
+        }, CancellationToken.None, TaskCreationOptions.None, scheduler).Unwrap();
     }
 
     private static Task InitializationResult(int initialization, int operation, bool expectedCall)
@@ -275,4 +355,5 @@ internal static class TaskbarButtonTests
 
     [DllImport("shell32.dll")]
     private static extern int SetCurrentProcessExplicitAppUserModelID([MarshalAs(UnmanagedType.LPWStr)] string appId);
+
 }
