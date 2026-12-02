@@ -4,14 +4,14 @@
     Publish WinTab for x64/x86/arm64 and compile per-arch Inno Setup installers.
 
 .PARAMETER Version
-    Version string used in the installer filename, e.g. "v1.0.0".
+    Version used by the application, settings UI and installer, e.g. "v2.6.1".
     Defaults to the <Version> in WinTab/WinTab.csproj prefixed with "v".
 
 .PARAMETER Arch
     Architectures to build. Defaults to x64, x86, arm64.
 
 .PARAMETER SkipPublish
-    Skip the dotnet publish step (use existing publish output).
+    Use existing publish output with the requested version.
 
 .PARAMETER SkipInstaller
     Skip the Inno Setup compile step.
@@ -27,7 +27,6 @@
 
 .EXAMPLE
     .\build.ps1
-    .\build.ps1 -Version v1.1.0
     .\build.ps1 -Arch x64
 #>
 [CmdletBinding()]
@@ -68,6 +67,8 @@ if (-not $Version) {
     if (-not $rawVersion) { throw "Could not read <Version> from $ProjectPath" }
     $Version = "v$rawVersion"
 }
+$buildVersion = $Version.TrimStart('v')
+$numericVersion = $buildVersion.Split('-')[0]
 
 Write-Host "==> WinTab build" -ForegroundColor Cyan
 Write-Host "    Version    : $Version"
@@ -225,7 +226,7 @@ if (-not $SkipPublish) {
 
     if (-not $SkipTests) {
         Write-Host "`n==> Building and running unit tests" -ForegroundColor Cyan
-        & $msbuild $SolutionPath /restore /t:Build /p:Configuration=Release /nologo /v:minimal
+        & $msbuild $SolutionPath /restore /t:Build /p:Configuration=Release "/p:Version=$buildVersion" /nologo /v:minimal
         if ($LASTEXITCODE -ne 0) { throw "Test project build failed (exit $LASTEXITCODE)" }
         & $TestExePath
         if ($LASTEXITCODE -ne 0) { throw "Unit tests failed (exit $LASTEXITCODE)" }
@@ -243,6 +244,7 @@ if (-not $SkipPublish) {
             /restore `
             /t:Publish `
             /p:Configuration=Release `
+            "/p:Version=$buildVersion" `
             /p:TargetFramework=net10.0-windows `
             /p:RuntimeIdentifier="win-$a" `
             /p:SelfContained=false `
@@ -285,6 +287,17 @@ foreach ($a in $Arch) {
     }
     if ($a -ne 'x86' -and -not (Test-Path (Join-Path $publishArchDir 'WinTab.UI.exe'))) {
         throw "Missing settings renderer for $a. Run without -SkipPublish first."
+    }
+    # Reused output must not acquire a different version only through the installer label.
+    $versionedFiles = @('WinTab.exe')
+    if ($a -ne 'x86') { $versionedFiles += 'WinTab.UI.exe' }
+    foreach ($file in $versionedFiles) {
+        $binaryPath = Join-Path $publishArchDir $file
+        $actualVersion = [Diagnostics.FileVersionInfo]::GetVersionInfo($binaryPath).ProductVersion
+        $expectedVersion = if ($file -eq 'WinTab.exe') { $buildVersion } else { $numericVersion }
+        if ($actualVersion -ne $expectedVersion) {
+            throw "Version mismatch in ${binaryPath}: expected $expectedVersion, found $actualVersion. Run without -SkipPublish first."
+        }
     }
     Write-Host "    - $a installer"
     & $iscc `

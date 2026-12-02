@@ -24,6 +24,13 @@ body:
     validations:
       required: true
   - type: input
+    id: app-version
+    attributes:
+      label: WinTab version
+      description: Copy the version from About and state whether you use a release installer or a local build
+    validations:
+      required: true
+  - type: input
     id: os
     attributes:
       label: What OS do you have?
@@ -34,21 +41,21 @@ body:
     id: edition
     attributes:
       label: What edition?
-      value: "Home.."
+      placeholder: "Home or Pro"
     validations:
       required: true
   - type: input
     id: version
     attributes:
       label: OS Version?
-      value: "22H2.."
+      description: Run winver to find your Windows version
     validations:
       required: true
   - type: input
     id: build
     attributes:
       label: OS Build?
-      value: "23585.xxx"
+      description: Copy the full OS build number shown by winver
     validations:
       required: true
   - type: dropdown

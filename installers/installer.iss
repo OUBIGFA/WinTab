@@ -1,6 +1,6 @@
 ; The version will be set by the build script
 #ifndef MyAppVersion
-  #define MyAppVersion "v1.0.0"
+  #error MyAppVersion is required; build the installer with build.ps1
 #endif
 
 ; Extract numeric version for VersionInfoVersion (remove 'v' and any suffix after a dash)

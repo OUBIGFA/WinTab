@@ -37,7 +37,7 @@ WinTab folds your File Explorer windows into one: newly opened windows become ta
 - Hold `Ctrl + Shift` while opening folders to keep a separate window; drag a tab off the tab row to split it into a new window
 - Runs from the system tray, starts with Windows, uses a light, dark or system theme, and switches between Chinese / English
 
-The x64 and ARM64 settings interface uses MyGo, with sections for File Explorer, Session recovery, Appearance & system, and About. The x86 installer keeps the WPF settings interface.
+The x64 and ARM64 settings interface has sections for File Explorer, Session recovery, Appearance & system, and About. The x86 package uses the compatibility settings interface.
 
 ## Tab recovery
 
@@ -58,9 +58,11 @@ Off by default. When enabled, double-clicking the empty space of the file list n
 
 Pick the installer that matches your CPU architecture ([Releases](https://github.com/OUBIGFA/WinTab/releases)):
 
-- `WinTab_<version>_x64_Setup.exe` — 64-bit Intel/AMD (most users)
-- `WinTab_<version>_arm64_Setup.exe` — ARM64 Windows (Surface Pro X, Snapdragon laptops)
-- `WinTab_<version>_x86_Setup.exe` — 32-bit Windows
+- `WinTab_v<version>_x64_Setup.exe` — 64-bit Intel/AMD (most users)
+- `WinTab_v<version>_arm64_Setup.exe` — ARM64 Windows (Surface Pro X, Snapdragon laptops)
+- `WinTab_v<version>_x86_Setup.exe` — 32-bit compatibility application; still requires Windows 11 22H2 or newer
+
+Windows 11 requires a 64-bit processor. Choose x64 or ARM64 for normal use. See [Microsoft's requirements](https://learn.microsoft.com/en-us/windows/whats-new/windows-11-requirements).
 
 In-app updates check the installer's SHA-256 hash and do not run an installer that does not match.
 

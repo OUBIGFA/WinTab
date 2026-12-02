@@ -37,7 +37,7 @@ WinTab 把资源管理器的多个窗口收进一个窗口：新打开的窗口�
 - 按住 `Ctrl + Shift` 打开文件夹可保留独立窗口；把标签拖出标签栏可分出新窗口
 - 托盘常驻运行，支持开机启动，主题可选浅色、深色或跟随系统，支持中英文界面
 
-x64 和 ARM64 的设置界面使用 MyGo，按资源管理器、会话恢复、外观与系统、关于四个分区组织。x86 安装包继续使用 WPF 设置界面。
+x64 和 ARM64 的设置界面分为资源管理器、会话恢复、外观与系统、关于四个分区。x86 包使用兼容设置界面。
 
 ## 标签恢复
 
@@ -58,16 +58,18 @@ WinTab 运行时持续记录标签组，关机或资源管理器崩溃后仍可�
 
 根据 CPU 架构选择对应安装器（[Releases](https://github.com/OUBIGFA/WinTab/releases)）：
 
-- `WinTab_<版本>_x64_Setup.exe` — 64 位 Intel/AMD（大多数用户）
-- `WinTab_<版本>_arm64_Setup.exe` — ARM64 Windows（Surface Pro X 等）
-- `WinTab_<版本>_x86_Setup.exe` — 32 位 Windows
+- `WinTab_v<版本>_x64_Setup.exe` — 64 位 Intel/AMD（大多数用户）
+- `WinTab_v<版本>_arm64_Setup.exe` — ARM64 Windows（Surface Pro X 等）
+- `WinTab_v<版本>_x86_Setup.exe` — 32 位兼容程序，仍要求 Windows 11 22H2 或更高版本
+
+Windows 11 使用 64 位处理器，通常应选择 x64 或 ARM64 包。系统要求见 [Microsoft 说明](https://learn.microsoft.com/en-us/windows/whats-new/windows-11-requirements)。
 
 应用内更新会校验安装包的 SHA-256，校验不一致时不运行安装器。
 
 ## 系统要求
 
 - Windows 11 22H2 或更高版本
-- .NET 10 Desktop Runtime（首次运行安装器会自动下载安装）
+- .NET 10 Desktop Runtime（缺失时由安装器自动下载安装）
 
 ## 许可与致谢
 

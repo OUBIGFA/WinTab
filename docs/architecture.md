@@ -1,5 +1,7 @@
 # WinTab 架构与修改边界
 
+本文描述当前分支的实现。已发布功能以[正式版本及安装包](https://github.com/OUBIGFA/WinTab/releases)为准。主分支的后续修复不代表已经发布。
+
 WinTab 由一个常驻 C# 宿主和一个按需启动的 Go 设置界面组成。设置、Explorer 操作和持久化由宿主负责。关闭设置界面不会停止标签页功能。x86 使用同一宿主内的 WPF 兼容界面。
 
 ## 模块所有权
@@ -64,6 +66,8 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
 该入口构建并运行 C# 测试，发布 x64/x86/arm64 宿主，检查并测试 Go 界面，构建 x64/arm64 界面，执行四种安装器运行时配置测试，最后覆盖 `dist/` 中的对应安装器。COM 引用需要 Visual Studio 的 MSBuild，不能用 `dotnet build` 替代。
+
+版本默认读取 `WinTab/WinTab.csproj` 的 `<Version>`。指定 `-Version` 时，宿主、设置界面和安装器使用该版本。`-SkipPublish` 只接受版本匹配的现有产物。共享通信夹具中的 `2.4.2` 是测试样例，不随发布版本更新。
 
 迭代时只运行受影响的用例。C# 先重新构建测试项目，再使用 `WinTab.Tests.exe --filter '关键词一|关键词二'`；筛选无匹配时返回失败。测试入口在 `WinTab.Tests/Program.cs`，部分套件会继续枚举子套件，例如双击关闭测试包含关闭队列测试，避免重复注册。
 
