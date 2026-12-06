@@ -290,12 +290,18 @@ public partial class ExplorerWatcher
 
         const int selectItem = 1;
         const int deselectOthers = 4;
+        // SVSI_ENSUREVISIBLE: scroll the view so the primary selected item is on screen, matching
+        // Explorer's own single-tab "open file location" behavior. Without it, a tab merged into an
+        // already-open multi-tab window keeps whatever scroll position the folder last rendered at,
+        // so a file further down the list stays selected but off-screen.
+        const int ensureVisible = 8;
         foreach (var name in names)
         {
             EnsureWindowIdentity(identity);
             object item = document.Folder.ParseName(name);
             if (item == null) continue;
-            document.SelectItem(ref item, requested.Count > 0 ? selectItem : selectItem | deselectOthers);
+            var flags = requested.Count > 0 ? selectItem : selectItem | deselectOthers | ensureVisible;
+            document.SelectItem(ref item, flags);
             requested.Add(name);
         }
         return requested.Count > 0;
