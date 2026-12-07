@@ -69,6 +69,8 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 
 版本默认读取 `WinTab/WinTab.csproj` 的 `<Version>`。指定 `-Version` 时，宿主、设置界面和安装器使用该版本。`-SkipPublish` 只接受版本匹配的现有产物。共享通信夹具中的 `2.4.2` 是测试样例，不随发布版本更新。
 
+Go 设置程序保留符号表和 DWARF 调试信息，发布时不传 `-s` 或 `-w`。2026-12-07 对 v2.6.2 的单变量复扫中，相同源码、Go 1.27.3 和资源下，[裁剪构建](https://opentip.kaspersky.com/B31DC967D90BF5035ECB0108FE0DA8AF9A2460561E95023CF4A1F23333EF28E5/)触发 `HEUR:Trojan.Win64.Goshell.gen`，[保留调试信息的构建](https://opentip.kaspersky.com/B27E6CB9B565EBEBA37E3C098A3CD490763B0B246366921E6C4F61408B4F12A1/)返回 `NoThreats`；仅保留符号表仍触发告警。保留 `-trimpath`，避免调试信息携带本机构建路径。此结果限定于当次扫描，不代表未来病毒库或所有客户端均不会告警；调整这些参数时需复扫实际界面程序和安装包，不能仅凭哈希变化判断问题已解决。
+
 迭代时只运行受影响的用例。C# 先重新构建测试项目，再使用 `WinTab.Tests.exe --filter '关键词一|关键词二'`；筛选无匹配时返回失败。测试入口在 `WinTab.Tests/Program.cs`，部分套件会继续枚举子套件，例如双击关闭测试包含关闭队列测试，避免重复注册。
 
 Go 在 `WinTab.Desktop/` 中使用与发布相同的标签：

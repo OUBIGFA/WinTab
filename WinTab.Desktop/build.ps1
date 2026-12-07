@@ -53,7 +53,9 @@ try {
             throw "Publish the resident application before its renderer: $destination"
         }
         Write-Host "    - settings UI: $architecture"
-        & $go build -tags $productionTags -trimpath -buildvcs=false -ldflags "-H windowsgui -s -w -X main.version=$numericVersion" -o $destination .
+        # Keep symbols and DWARF: stripped builds reproduced Kaspersky's Goshell
+        # heuristic on this renderer. The unstripped control passed; see docs/architecture.md.
+        & $go build -tags $productionTags -trimpath -buildvcs=false -ldflags "-H windowsgui -X main.version=$numericVersion" -o $destination .
         if ($LASTEXITCODE -ne 0) { throw "Desktop build failed for $architecture (exit $LASTEXITCODE)" }
     }
 }
