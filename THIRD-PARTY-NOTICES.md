@@ -113,9 +113,9 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 The following components are distributed with the x64 and arm64 settings UI, excluding build and test tools
 
-### MyGo v0.10.0
+### MyGo v0.11.1
 
-- github.com/egoist/mygo v0.10.0
+- github.com/egoist/mygo v0.11.1
 
 MIT License
 

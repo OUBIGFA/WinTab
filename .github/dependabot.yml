@@ -3,6 +3,7 @@ version: 2
 updates:
   - package-ecosystem: gomod
     directory: /WinTab.Desktop
-    patterns: ['github.com/egoist/mygo']
+    allow:
+      - dependency-name: github.com/egoist/mygo
     schedule:
       interval: daily
