@@ -91,6 +91,7 @@ internal static class UnitTestRunner
             .Concat(ExplorerTabTearOffTests.All())
             .Concat(ExplorerDirectTabTests.All())
             .Concat(TaskbarButtonTests.All())
+            .Concat(ExplorerPopupGuardTests.All())
             .Concat(UpdateReleaseParserTests.All())
             .Concat(UpdateManagerTests.All())
             .Concat(DualKeyDictionaryTests.All())

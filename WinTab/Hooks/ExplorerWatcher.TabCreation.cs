@@ -482,7 +482,10 @@ public partial class ExplorerWatcher
             // crashed Explorer (a C++ exception in Windows.UI.FileExplorer on the focus event). The frame is
             // only un-minimized so the command is handled, and is brought to the front once the switch is done.
             if (WinApi.IsIconic(windowHandle))
+            {
                 WinApi.ShowWindow(windowHandle, WinApi.SW_SHOWNOACTIVATE);
+                _popupGuard.ScheduleOwnerSweep(windowHandle);
+            }
             if (GetActiveTabHandle(windowHandle) == tabHandle)
                 return await BringActivatedTabToFrontAsync(windowHandle, windowIdentity, tabHandle, tabIdentity);
 

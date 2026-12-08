@@ -143,6 +143,7 @@ public partial class ExplorerWatcher
                 _restoreWindowToForeground(windowHandle);
                 if (wasMinimized)
                 {
+                    _popupGuard.ScheduleOwnerSweep(windowHandle);
                     // Restoring a minimized frame is asynchronous. Do not race its old-view focus
                     // restoration with tab-switch commands while it is still coming to the foreground.
                     var foreground = await Helper.DoUntilConditionAsync(ExplorerNavigationAccess.ForegroundFrame,

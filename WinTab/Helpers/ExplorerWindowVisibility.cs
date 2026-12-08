@@ -26,6 +26,8 @@ public static class ExplorerWindowVisibility
 
     private static readonly ConcurrentDictionary<nint, VisibilityState> HiddenWindows = new();
     private static readonly ConcurrentDictionary<nint, Lazy<Task<bool>>> RecoveryWorkers = new();
+    /// <summary>Notified after SW_HIDE/SW_SHOWNA re-registers a visible frame so resurrected WinUI popups can be swept.</summary>
+    internal static event Action<nint>? NativeRegistrationRestored;
 
     public static IEnumerable<nint> HiddenWindowHandles => HiddenWindows.Keys;
 
@@ -267,6 +269,7 @@ public static class ExplorerWindowVisibility
                 WinApi.ShowWindow(identity.Handle, 8); // SW_SHOWNA
                 if (!WinApi.IsWindowVisible(identity.Handle)) return false;
                 ExplorerDebugLog.Write($"Taskbar native registration restored hwnd={identity.Handle}");
+                NativeRegistrationRestored?.Invoke(identity.Handle);
             }
             if (removeCache)
                 Forget(identity);

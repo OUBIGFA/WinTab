@@ -65,11 +65,13 @@ public static class WinApi
     public const uint SWP_ASYNCWINDOWPOS = 0x4000;
 
     public const int GWL_EXSTYLE = -20; // Extended window style.
+    public const int WS_EX_TRANSPARENT = 0x20;
     public const int WS_EX_LAYERED = 0x80000; // Layered window.
     public const int LWA_ALPHA = 0x2; // Determine the opacity of a layered window
 
     public const uint GA_ROOT = 2;
     public const uint GA_ROOTOWNER = 3;
+    public const uint GW_OWNER = 4;
 
     public const uint SIGDN_URL = 0x80068000;
 
@@ -99,6 +101,9 @@ public static class WinApi
 
     [DllImport("user32.dll")]
     public static extern nint GetParent(nint hWnd);
+
+    [DllImport("user32.dll")]
+    public static extern nint GetWindow(nint hWnd, uint uCmd);
 
     [DllImport("user32.dll", SetLastError = true)]
     public static extern nint FindWindow(string lpClassName, string? lpWindowName);

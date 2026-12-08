@@ -78,6 +78,7 @@ public partial class ExplorerWatcher : IHook
     private readonly ConcurrentDictionary<nint, MergeOperation> _closingMergeSourceHWnds = new();
     private readonly ExplorerTabTearOffTracker _tabTearOff;
     private readonly ExplorerTabTearOffHook _tabTearOffHook;
+    private readonly ExplorerPopupGuard _popupGuard = new();
     private readonly ConcurrentDictionary<nint, bool> _tornOffTabReleaseWatches = new();
 
     internal TabStripHitTester TabStrip { get; } = new();
@@ -104,6 +105,7 @@ public partial class ExplorerWatcher : IHook
         _restoresFolderWindowsAtSignIn = restoresFolderWindowsAtSignIn ?? (static () => false);
         _tabTearOff = new ExplorerTabTearOffTracker(new ExplorerTabTearOffEnvironment(TabStrip, () => _isForcingTabs));
         _tabTearOffHook = new ExplorerTabTearOffHook(_tabTearOff);
+        ExplorerWindowVisibility.NativeRegistrationRestored += OnExplorerNativeRegistrationRestored;
         _processWatcher = new ProcessWatcher("explorer");
         _processWatcher.ProcessTerminated += OnExplorerProcessTerminated;
         StartExplorerProcessCheck();
@@ -120,6 +122,7 @@ public partial class ExplorerWatcher : IHook
         StartTabTearOffHook();
         ScheduleShellWindowRegistration();
         ConcealPreloadedExplorerFrames();
+        _popupGuard.ScheduleSweepAllExplorerWindows();
         ExplorerDebugLog.Write("StartHook");
     }
 
@@ -149,6 +152,13 @@ public partial class ExplorerWatcher : IHook
 
     private void OnWindowShown(nint hWinEventHook, uint eventType, nint hWnd, int idObject, int idChild, uint dwEventThread, uint dWmsEventTime)
     {
+        if (!_disposed && idObject == 0 && idChild == 0 && hWnd != 0)
+        {
+            if (eventType == WinApi.EVENT_OBJECT_SHOW)
+                _popupGuard.ObserveWindowShow(hWnd);
+            else if (eventType == WinApi.EVENT_SYSTEM_FOREGROUND)
+                _popupGuard.ObserveOwnerForeground(hWnd);
+        }
         if (!_disposed && (eventType == WinApi.EVENT_SYSTEM_FOREGROUND ||
             eventType == WinApi.EVENT_OBJECT_FOCUS || eventType == WinApi.EVENT_OBJECT_SELECTION))
             TabActivity?.Invoke(hWnd);
@@ -202,6 +212,12 @@ public partial class ExplorerWatcher : IHook
         TryHideIncomingExplorerWindow(explorerTopLevel);
         StartMergeSourceConcealPulse();
         ScheduleShellWindowRegistration();
+    }
+
+    private void OnExplorerNativeRegistrationRestored(nint handle)
+    {
+        if (!_disposed)
+            _popupGuard.ScheduleOwnerSweep(handle);
     }
 
     public void Dispose()

@@ -385,6 +385,8 @@ public partial class ExplorerWatcher
         }
         finally
         {
+            ExplorerWindowVisibility.NativeRegistrationRestored -= OnExplorerNativeRegistrationRestored;
+            _popupGuard.Dispose();
             _staTaskScheduler.Dispose();
             _shellLifetime.Dispose();
             _hookLifetime.Dispose();

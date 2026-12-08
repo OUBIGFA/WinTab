@@ -152,6 +152,7 @@ public partial class ExplorerWatcher
         _preExistingExplorerWindowsProtected = true;
         ScheduleShellWindowRegistration();
         ConcealPreloadedExplorerFrames();
+        _popupGuard.ScheduleSweepAllExplorerWindows();
         ObserveDesktopFolderOpen();
         if (_isForcingTabs)
             StartMergeSourceConcealPulse(500);
