@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using SHDocVw;
@@ -21,8 +20,6 @@ public partial class ExplorerWatcher
     /// </summary>
     private sealed class NativeSessionRestore : IExplorerSessionRestoreEnvironment, IDisposable
     {
-        // Cold folder views need more time than a location-only check; the operation still has a total deadline.
-        private const int TabReadyWaitMs = 5_000;
         private readonly ExplorerWatcher _owner;
         private readonly InternetExplorer _initialWindow;
         private readonly WindowInfo _initialInfo;
@@ -150,12 +147,11 @@ public partial class ExplorerWatcher
             {
                 var window = await Helper.DoUntilNotDefaultAsync(
                     () => _owner.FindShellWindowByTabHandle(tab.Tab, _frame.Handle), NewTabWaitMs, 50, Operation.Token);
-                var arrived = window != null && await Helper.DoUntilConditionAsync(
-                    () => _owner.RunInStaThread(() =>
-                    {
-                        EnsureUnchanged();
-                        return IsTabReady(window, tab.Location);
-                    }), ready => ready, TabReadyWaitMs, 50, Operation.Token);
+                var arrived = window != null && await _owner.WaitForTabReadyAsync(window, () =>
+                {
+                    EnsureUnchanged();
+                    return _owner.AreLocationsEquivalent(TryGetLocation(window), tab.Location);
+                });
                 if (!arrived)
                     ExplorerDebugLog.Write($"Session restore tab not ready tab={tab.Tab} shellWindow={window != null} target={tab.Location}");
                 return arrived;
@@ -164,22 +160,6 @@ public partial class ExplorerWatcher
             var confirmed = confirmations.All(arrived => arrived);
             ExplorerDebugLog.Write($"Session restore tabs ready={confirmed} count={tabs.Count} hwnd={_frame.Handle} elapsedMs={System.Diagnostics.Stopwatch.GetElapsedTime(startedAt).TotalMilliseconds:F0}");
             return confirmed;
-        }
-
-        private bool IsTabReady(InternetExplorer window, string location)
-        {
-            try
-            {
-                // LocationURL is published before the view finishes loading. Both navigation signals must
-                // agree before a later BrowseObject can make Explorer select a still-initializing browser.
-                return _owner.AreLocationsEquivalent(TryGetLocation(window), location) &&
-                    !window.Busy && window.ReadyState == tagREADYSTATE.READYSTATE_COMPLETE;
-            }
-            catch (COMException exception) when (!IsDisconnectedShell(exception))
-            {
-                ExplorerDebugLog.Write($"Session restore readiness temporarily unavailable error={exception.HResult:X8}");
-                return false;
-            }
         }
 
         public async Task<bool> SelectTabAsync(nint tab)
@@ -191,15 +171,8 @@ public partial class ExplorerWatcher
             _selecting = true;
             try
             {
-                if (GetActiveTabHandle(_frame.Handle) != tab)
-                {
-                    _owner.SelectTabByIndex(_frame.Handle, index);
-                    var selected = await Helper.DoUntilConditionAsync(() => GetActiveTabHandle(_frame.Handle),
-                        active => active == tab, AppendedTabActivationWaitMs, 20, Operation.Token);
-                    _owner.EnsureCurrentMerge();
-                    if (selected != tab && !await _owner.SelectTabByHandle(_frame.Handle, tab, bringToFront: false))
-                        return false;
-                }
+                if (!await _owner.SelectKnownTabAsync(_frame, _expected[index], index))
+                    return false;
                 _expectedActive = tab;
             }
             finally

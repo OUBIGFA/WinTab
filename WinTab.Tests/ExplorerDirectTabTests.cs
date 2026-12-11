@@ -4,6 +4,8 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using WinTab.Helpers;
+using WinTab.Models;
+using WinTab.WinAPI;
 using WinTab.Hooks;
 using Fixture = ExplorerTabLifetimeTests.Fixture;
 
@@ -30,6 +32,16 @@ internal static class ExplorerDirectTabTests
         yield return ("a window without a tracked tab gets the classic command without retiring direct tabs", UntrackedWindowKeepsDirectTabs);
         yield return ("a tab created at its location is not navigated a second time", TabCreatedAtLocationIsNotNavigatedAgain);
         yield return ("a tab created elsewhere is navigated to the location", TabCreatedElsewhereIsNavigated);
+        yield return ("direct merge waits for the folder view after the path appears", () => WaitsForFolderView(true));
+        yield return ("classic merge waits for the folder view after the path appears", () => WaitsForFolderView(false));
+        yield return ("reuse waits for the matched folder view before switching", ReuseWaitsForFolderView);
+        yield return ("appended tab activation runs in Explorer's message loop", () => SelectionRunsInMessageLoop(true));
+        yield return ("reused tab activation runs in Explorer's message loop", () => SelectionRunsInMessageLoop(false));
+        yield return ("an unobserved appended tab switch sends no fallback switches", UnobservedSwitchStops);
+        yield return ("an observed stale appended index still finds the requested tab", ChangedIndexCanRecover);
+        yield return ("a blocked merge target receives no delayed tab switches", BlockedTargetIsLeftAlone);
+        yield return ("registration restores the original folder when the target cannot switch", RegistrationKeepsSource);
+        yield return ("failed merge cleanup preserves the active tab and a background tab", BackgroundTabIsNotClosed);
     }
 
     private static Task PreloadedFrameDoesNotAnswerRequest() => ExplorerTabLifetimeTests.WithFixture(async fixture =>
@@ -162,6 +174,8 @@ internal static class ExplorerDirectTabTests
             // Explorer is still on its way to the folder for the first reads.
             "get_LocationURL" => ++reads < 4 ? string.Empty : "file:///C:/WinTab-lifetime",
             "get_Document" => null,
+            "get_Busy" => false,
+            "get_ReadyState" => 4,
             "Navigate2" => throw new InvalidOperationException("A tab created at its location must not be navigated again."),
             _ => throw new InvalidOperationException("Unexpected browser call: " + method)
         });
@@ -180,6 +194,8 @@ internal static class ExplorerDirectTabTests
             "get_HWND" => (long)fixture.Window.Handle,
             "get_LocationURL" => navigations == 0 ? string.Empty : "file:///C:/WinTab-lifetime",
             "get_Document" => null,
+            "get_Busy" => false,
+            "get_ReadyState" => 4,
             "Navigate2" => Count(ref navigations),
             "add_NavigateComplete2" or "remove_NavigateComplete2" => null,
             _ => throw new InvalidOperationException("Unexpected browser call: " + method)
@@ -196,6 +212,117 @@ internal static class ExplorerDirectTabTests
         counter++;
         return null;
     }
+
+    private static Task WaitsForFolderView(bool direct) => ExplorerTabLifetimeTests.WithFixture(async fixture =>
+    {
+        var ownerThread = Environment.CurrentManagedThreadId;
+        var busy = true;
+        var readyState = 4; // READYSTATE_COMPLETE can coexist with a busy browser.
+        var readState = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var browser = fixture.AddBrowser(out _, isBusy: () => busy, readyState: () =>
+        {
+            Check.Equal(ownerThread, Environment.CurrentManagedThreadId, "Read the browser on its Shell STA.");
+            readState.TrySetResult();
+            return readyState;
+        });
+        var arrived = (Task<bool>)fixture.Invoke("NavigateNewTabToTargetAsync", browser, Fixture.Location, direct)!;
+        Check.That(!arrived.IsCompleted, "Publishing the folder path while Busy must not finish the merge.");
+        readyState = 3; // READYSTATE_INTERACTIVE
+        busy = false;
+        await readState.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        Check.That(!arrived.IsCompleted, "An idle browser with an initializing view must not finish the merge.");
+        readyState = 4; // READYSTATE_COMPLETE
+        Check.That(await arrived, "The merge may proceed when the requested folder view is ready.");
+    });
+
+    private static Task ReuseWaitsForFolderView() => ExplorerTabLifetimeTests.WithFixture(async fixture =>
+    {
+        var window = fixture.Window;
+        window.SetActive(0);
+        var busy = true;
+        var readBusy = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.AddBrowser(out _, window.TabAt(1), isBusy: () => { readBusy.TrySetResult(); return busy; });
+        var merge = (Task<bool>)fixture.Invoke("OpenTabNavigateWithSelection", new WindowRecord(Fixture.Location), window.Handle)!;
+        await Task.WhenAny(merge, readBusy.Task).WaitAsync(TimeSpan.FromSeconds(3));
+        Check.That(!merge.IsCompleted && window.ActiveTab == window.FirstTab, "A matching cached path must not activate a busy tab.");
+        busy = false;
+        Check.That(await merge && window.ActiveTab == window.TabAt(1), "Reuse must still activate the ready tab.");
+    });
+
+    private static Task SelectionRunsInMessageLoop(bool appended) => ExplorerTabLifetimeTests.WithFixture(async fixture =>
+    {
+        using var frame = new RemoteExplorerFrame(visible: false, tabCount: 3);
+        frame.SetActive(0);
+        var target = frame.TabAt(2);
+        var selected = appended ? await Activate(fixture, frame, target, 2) :
+            await fixture.Watcher.SelectTabByHandle(frame.Handle, target, bringToFront: false);
+        Check.That(selected && frame.ActiveTab == target, "Selection must be confirmed by the active tab handle.");
+        Check.That(!frame.SwitchCommands.IsEmpty, "Explorer must actually handle a switch.");
+        Check.Equal(0, frame.SentSwitchCommands, "Switching must not reenter Explorer while it is initializing a view.");
+    });
+
+    private static Task UnobservedSwitchStops() => ExplorerTabLifetimeTests.WithFixture(async fixture =>
+    {
+        using var frame = new RemoteExplorerFrame(visible: false, tabCount: 3);
+        frame.SetActive(0);
+        // A stale index may name the already active tab. An unchanged HWND cannot acknowledge the command.
+        var selected = await Activate(fixture, frame, frame.TabAt(2), 0);
+        Check.That(!selected && frame.SwitchCommands.SequenceEqual([0]),
+            "Do not cycle through other tabs after a switch with no observable result.");
+    });
+
+    private static Task ChangedIndexCanRecover() => ExplorerTabLifetimeTests.WithFixture(async fixture =>
+    {
+        using var frame = new RemoteExplorerFrame(visible: false, tabCount: 3);
+        frame.SetActive(0);
+        Check.That(await Activate(fixture, frame, frame.TabAt(2), 1) && frame.ActiveTab == frame.TabAt(2),
+            "Once a different tab actually activates, a reordered target may still be found by handle.");
+    });
+
+    private static Task BlockedTargetIsLeftAlone() => ExplorerTabLifetimeTests.WithFixture(async fixture =>
+    {
+        using var frame = new RemoteExplorerFrame(visible: false, tabCount: 2);
+        frame.SetActive(0);
+        await frame.BlockMessagesAsync(1_300);
+        var selected = await Activate(fixture, frame, frame.TabAt(1), 1);
+        // This harmless cross-thread round trip waits for the original blockage to clear.
+        Check.That(WinApi.TrySendMessage(frame.Handle, WinApi.WM_NULL, 0, 0, 3_000),
+            "The frame must have resumed processing messages.");
+        Check.That(!selected && frame.SwitchCommands.IsEmpty && frame.ActiveTab == frame.TabAt(0),
+            "An unresponsive frame must keep its original tab without a pending switch.");
+    });
+
+    private static Task RegistrationKeepsSource() => ExplorerTabLifetimeTests.WithFixture(async fixture =>
+    {
+        using var source = new RemoteExplorerFrame(visible: false, explorerClass: true);
+        using var target = new RemoteExplorerFrame(visible: false, tabCount: 2);
+        target.SetActive(0);
+        var sourceWasConcealed = false;
+        var browser = fixture.AddBrowser(out var info, source.Tab, handle: source.Handle,
+            readLocation: () => sourceWasConcealed |= ExplorerWindowVisibility.Contains(source.Handle));
+        fixture.AddBrowser(out _, target.TabAt(1), handle: target.Handle);
+        fixture.SetExplorerWindows(source.Handle, target.Handle);
+        fixture.SetShownExplorerWindows(source.Handle, target.Handle);
+        fixture.EnableMerging();
+        await target.BlockMessagesAsync(1_500);
+
+        await (Task)fixture.Invoke("ProcessRegisteredShellWindowAsync", browser, info)!;
+
+        Check.That(sourceWasConcealed && !ExplorerWindowVisibility.Contains(source.Handle) && fixture.MergeSourceCount == 0,
+            "Registration must undo concealment when the merge cannot activate its target.");
+        Check.That(source.IsAlive && source.CloseCommandCount == 0 && info.EventsHooked && target.SwitchCommands.IsEmpty,
+            "The original folder must remain registered and open without sending the stalled frame another command.");
+    });
+
+    private static Task BackgroundTabIsNotClosed() => ExplorerTabLifetimeTests.WithFixture(async fixture =>
+    {
+        using var frame = new RemoteExplorerFrame(visible: false, tabCount: 2);
+        frame.SetActive(0);
+        var target = WindowIdentity.Capture(frame.TabAt(1));
+        await (Task)fixture.Invoke("CloseFailedNewTabAsync", WindowIdentity.Capture(frame.Handle), target)!;
+        Check.That(target.IsCurrent && frame.CloseTabCommandCount == 0 && frame.ActiveTab == frame.TabAt(0),
+            "Explorer can apply a background close to the active file view; preserve both tabs on uncertain activation.");
+    });
 
     private static Task<bool> Activate(Fixture fixture, RemoteExplorerFrame frame, nint tab, int index) =>
         (Task<bool>)fixture.Invoke("ActivateAppendedTabAsync", frame.Handle, WindowIdentity.Capture(frame.Handle),

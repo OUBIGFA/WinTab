@@ -68,6 +68,7 @@ internal sealed class RemoteExplorerFrame : IDisposable
     /// <summary>Whether the frame was on screen at the moment it finished handling a close request.</summary>
     public bool RevealedWhileClosing { get; private set; }
     public ConcurrentQueue<int> SwitchCommands { get; } = new();
+    public int SentSwitchCommands { get; private set; }
     public ConcurrentQueue<nint> TabsOnActivation { get; } = new();
     /// <summary>Close-tab commands (0xA021) the frame's tabs received; a tab handling one is destroyed like Explorer's.</summary>
     public int CloseTabCommandCount => _closeTabCommands;
@@ -169,6 +170,9 @@ internal sealed class RemoteExplorerFrame : IDisposable
 
         if (message == WinApi.WM_COMMAND && parameter == 0xA221 && frame != null)
         {
+            // A cross-thread SendMessage enters this procedure directly, even inside a nested message pump.
+            if (InSendMessageEx(0) != 0)
+                frame.SentSwitchCommands++;
             frame.SwitchCommands.Enqueue((int)argument - 1);
             if (frame._switchDelayMs > 0)
                 Thread.Sleep(frame._switchDelayMs);
@@ -288,6 +292,9 @@ internal sealed class RemoteExplorerFrame : IDisposable
 
     [DllImport("user32.dll")]
     private static extern bool IsWindow(nint handle);
+
+    [DllImport("user32.dll")]
+    private static extern uint InSendMessageEx(nint reserved);
 
     [DllImport("imm32.dll")]
     private static extern bool ImmDisableIME(uint threadId);

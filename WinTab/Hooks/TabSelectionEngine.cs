@@ -10,10 +10,10 @@ internal static class TabSelectionEngine
         nint targetTab,
         Func<nint[]> getAllTabs,
         Func<nint> getActiveTab,
-        Action<int> sendSelectByIndex,
+        Func<int, bool> trySelectByIndex,
         int totalTimeoutMs = 500,
         int pollSleepMs = 5,
-        int perStepTimeoutMs = 0,
+        int firstStepTimeoutMs = 0,
         CancellationToken cancellationToken = default)
     {
         if (targetTab == 0) return false;
@@ -23,8 +23,8 @@ internal static class TabSelectionEngine
 
         if (getActiveTab() == targetTab) return true;
 
-        var perStep = perStepTimeoutMs > 0
-            ? perStepTimeoutMs
+        var firstStep = firstStepTimeoutMs > 0
+            ? firstStepTimeoutMs
             : Math.Max(20, totalTimeoutMs / Math.Max(1, tabs.Length));
 
         var startedAt = Environment.TickCount64;
@@ -42,10 +42,13 @@ internal static class TabSelectionEngine
             if (Environment.TickCount64 >= globalDeadline)
                 return getActiveTab() == targetTab;
 
-            sendSelectByIndex(i);
+            if (!trySelectByIndex(i))
+                return false;
 
             var previousTab = activeTab;
-            var stepDeadline = Math.Min(globalDeadline, Environment.TickCount64 + perStep);
+            // Index zero may already be active. Every subsequent index must change the active HWND
+            // before another switch is queued; a slow Explorer keeps the remaining selection budget.
+            var stepDeadline = i == 0 ? Math.Min(globalDeadline, Environment.TickCount64 + firstStep) : globalDeadline;
             while (Environment.TickCount64 < stepDeadline)
             {
                 if (cancellationToken.IsCancellationRequested)

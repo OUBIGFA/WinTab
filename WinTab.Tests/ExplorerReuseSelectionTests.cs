@@ -68,6 +68,8 @@ internal static class ExplorerReuseSelectionTests
                 "get_HWND" => (long)fixture.Handle,
                 "get_LocationURL" => "file:///C:/WinTab-reuse",
                 "get_Document" => view,
+                "get_Busy" => false,
+                "get_ReadyState" => 4,
                 // What F5 does. Any other test fails here, so a view that took the selection is never refreshed.
                 "Refresh" => Refresh(),
                 _ => throw new InvalidOperationException("Unexpected browser call: " + method)
@@ -232,6 +234,8 @@ public class ShellDispatchStub : DispatchProxy
         {
             if (targetMethod.ReturnType == typeof(long) && result is int intVal)
                 return (long)intVal;
+            if (targetMethod.ReturnType.IsEnum)
+                return Enum.ToObject(targetMethod.ReturnType, result);
             return Convert.ChangeType(result, targetMethod.ReturnType);
         }
         return result;

@@ -16,8 +16,7 @@ namespace WinTab.Hooks;
 /// </summary>
 public partial class ExplorerWatcher
 {
-    private const int NavigationCompleteWaitMs = 600;
-    private const int NavigationVerificationWaitMs = 1_200;
+    private const int TabReadyWaitMs = 5_000;
     /// <summary>How long a refreshed tab gets to list a requested file and take the selection.</summary>
     private const int ReuseSelectionWaitMs = 1_500;
     private const int StartupLocationCacheLimit = 512;
@@ -100,70 +99,37 @@ public partial class ExplorerWatcher
             20, CurrentCancellation);
     }
 
-    private async Task<bool> WaitForNavigation(InternetExplorer window, string targetLocation, int timeoutMs = 5_000)
-    {
-        if (string.IsNullOrWhiteSpace(targetLocation))
-            return true;
+    // Explorer publishes LocationURL before the folder view is ready for activation or file selection.
+    // Poll on the browser's owning STA, including the location check after each asynchronous wait.
+    private Task<bool> WaitForTabReadyAsync(InternetExplorer window, Func<bool> isAtTarget) =>
+        Helper.DoUntilConditionAsync(() => RunInStaThread(() =>
+        {
+            try
+            {
+                return isAtTarget() && !window.Busy && window.ReadyState == tagREADYSTATE.READYSTATE_COMPLETE;
+            }
+            catch (COMException exception) when (!IsDisconnectedShell(exception))
+            {
+                ExplorerDebugLog.Write($"Tab readiness temporarily unavailable error={exception.HResult:X8}");
+                return false;
+            }
+        }), ready => ready, TabReadyWaitMs, 50, CurrentCancellation);
 
-        var resolvedLocation = await Helper.DoUntilConditionAsync(
-            () => TryGetLocation(window),
-            location => AreLocationsEquivalent(location, targetLocation),
-            timeoutMs,
-            50, CurrentCancellation);
-
-        return AreLocationsEquivalent(resolvedLocation, targetLocation);
-    }
     private async Task<bool> NavigateNewTabToTargetAsync(InternetExplorer window, string targetLocation, bool navigationStarted = false)
     {
         if (string.IsNullOrWhiteSpace(targetLocation))
             return true;
 
-        if (AreLocationsEquivalent(TryGetLocation(window), targetLocation))
-            return true;
-
-        // Direct requests must reach their location themselves. Redirecting an unconfirmed tab could
-        // overwrite a competing user navigation, so failure is reported without another Navigate2.
-        if (navigationStarted)
-            return await WaitForNavigation(window, targetLocation, NavigationVerificationWaitMs);
-
-        var navigationCompleted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        DWebBrowserEvents2_NavigateComplete2EventHandler? navigateHandler = null;
-        navigateHandler = (object _, ref object _) =>
+        // A direct request must arrive by itself: redirecting it could overwrite a competing user tab.
+        if (!navigationStarted && !await NavigateToTargetIfNeeded(window, targetLocation))
         {
-            // Trust the first NavigateComplete2 unconditionally. Explorer can fire the event a few
-            // ticks before LocationURL is updated, so gating on AreLocationsEquivalent here would
-            // leave tcs unset on the typical fast path and stall every merge until WaitForNavigation
-            // catches up.
-            navigationCompleted.TrySetResult(true);
-        };
-
-        try
-        {
-            window.NavigateComplete2 += navigateHandler;
-            if (!await NavigateToTargetIfNeeded(window, targetLocation))
-            {
-                ExplorerDebugLog.Write($"OpenTab navigate-failed target={targetLocation}");
-                return false;
-            }
-
-            ExplorerDebugLog.Write($"OpenTab navigated target={targetLocation}");
-            await Task.WhenAny(navigationCompleted.Task, Task.Delay(NavigationCompleteWaitMs, CurrentCancellation));
-            EnsureCurrentMerge();
-
-            if (AreLocationsEquivalent(TryGetLocation(window), targetLocation))
-                return true;
-
-            if (await WaitForNavigation(window, targetLocation, NavigationVerificationWaitMs))
-                return true;
-
-            ExplorerDebugLog.Write($"OpenTab target-check-failed target={targetLocation} current={TryGetLocation(window)}");
+            ExplorerDebugLog.Write($"OpenTab navigate-failed target={targetLocation}");
             return false;
         }
-        finally
-        {
-            if (navigateHandler != null)
-                window.NavigateComplete2 -= navigateHandler;
-        }
+        var ready = await WaitForTabReadyAsync(window, () => AreLocationsEquivalent(TryGetLocation(window), targetLocation));
+        if (!ready)
+            ExplorerDebugLog.Write($"OpenTab view not ready at target={targetLocation}");
+        return ready;
     }
     private async Task<bool> NavigateToTargetIfNeeded(InternetExplorer window, string targetLocation)
     {

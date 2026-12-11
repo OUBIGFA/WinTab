@@ -20,6 +20,16 @@ internal static class TabSelectionEngineTests
         yield return ("TabSelectionEngine still converges when each Explorer step is slow", SlowExplorerStillConverges);
         yield return ("TabSelectionEngine selects an appended tab beyond the ninth position in background replay", SelectsBeyondNinth);
         yield return ("TabSelectionEngine cancellation sends no delayed selection after the current command", CancellationStopsCommands);
+        yield return ("TabSelectionEngine stops probing indices when no switch takes effect", UnobservedSwitchStopsCycling);
+    }
+
+    private static async Task UnobservedSwitchStopsCycling()
+    {
+        var fixture = new TabSelectionFixture([11, 22, 33, 44], activeIndex: 0);
+        var selected = await TabSelectionEngine.CycleToTabAsync(44, fixture.GetTabs, fixture.GetActive,
+            fixture.SendSelectByIndex, totalTimeoutMs: 1_000, firstStepTimeoutMs: 30);
+        Check.That(!selected && fixture.SelectionCalls.SequenceEqual([0, 1]),
+            "The first index may already be active, but two different indices cannot both be active.");
     }
 
     private static async Task SelectsBeyondNinth()
@@ -206,7 +216,7 @@ internal static class TabSelectionEngineTests
         };
 
         var ok = await TabSelectionEngine.CycleToTabAsync(44, fixture.GetTabs, fixture.GetActive, fixture.SendSelectByIndex,
-            totalTimeoutMs: 2_500, pollSleepMs: 5, perStepTimeoutMs: 250);
+            totalTimeoutMs: 2_500, pollSleepMs: 5, firstStepTimeoutMs: 250);
 
         Check.That(ok, "Engine must converge on the requested tab even when Explorer takes ~120 ms per switch.");
         Check.Equal<nint>(44, fixture.GetActive(), "Final active tab must match the requested handle.");
@@ -237,10 +247,11 @@ internal static class TabSelectionEngineTests
                 _activeIndex = index;
         }
 
-        public void SendSelectByIndex(int i)
+        public bool SendSelectByIndex(int i)
         {
             SelectionCalls.Add(i);
             OnSelectByIndex?.Invoke(i);
+            return true;
         }
     }
 }

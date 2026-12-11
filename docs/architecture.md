@@ -45,6 +45,8 @@ WinTab 由一个常驻 C# 宿主和一个按需启动的 Go 设置界面组成�
 
 会话恢复的取消规则由 `ExplorerSessionRestoreAttempt` 独立管理：只有目标窗口曾经获得前台后，离开前台才取消；初始导航允许完成，开始观察之后的用户导航才取消；退出后的迟到回调不再访问已释放资源。
 
+合并和会话恢复在 Shell STA 上确认目标路径、`Busy == false` 和 `ReadyState == READYSTATE_COMPLETE`。切换标签前，WinTab 用 `WM_NULL` 检查目标窗口能否响应，再把切换命令放入 Explorer 的消息队列，通过活动标签的窗口句柄核对结果。若新追加的标签未能确认激活，WinTab 停止本次合并，恢复原文件夹窗口，并保留已创建的标签。仅当观察到实际切换到了其他标签时，才按句柄重新查找目标。
+
 合并源窗口恢复时先恢复样式与透明度，任务栏操作按窗口串行执行。原生隐藏/显示刷新必须在尚未完成的 `DeleteTab` 和后续 `AddTab` 之后执行；即使 Explorer 已自行清除工具窗口样式，也要刷新仍显示的普通窗口。仍隐藏的窗口及原本的工具窗口不触发显示，恢复完成后才清除记录。
 
 Windows 11 资源管理器在地址栏下拉或命令栏弹出菜单展开时最小化或隐藏，Win32 会为 `Microsoft.UI.Content.PopupWindowSiteBridge` 置位 `WFHIDDENPOPUP`；XAML 失焦关闭逻辑弹窗后，对已隐藏句柄的 `SW_HIDE` 未清掉该标记，窗口还原（`SW_RESTORE`、`SW_SHOWNOACTIVATE` 或 `SW_HIDE`/`SW_SHOWNA`）时会复活一个内容为空、无 `WS_EX_TRANSPARENT` 但吃掉 `WM_NCHITTEST` 的透明覆盖层。`ExplorerPopupGuard` 在 `EVENT_OBJECT_SHOW`、`EVENT_SYSTEM_FOREGROUND`、启动初始化与窗口还原路径按 Win32 候选条件筛选，并在后台做两阶段 UIA 空内容复验后通过 `ShowWindowAsync(SW_HIDE)` 异步隐藏。

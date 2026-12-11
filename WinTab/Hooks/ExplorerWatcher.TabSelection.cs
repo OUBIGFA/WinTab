@@ -18,13 +18,6 @@ using WindowEntry = DualKeyEntry<InternetExplorer, nint?, WindowInfo>;
 /// </summary>
 public partial class ExplorerWatcher
 {
-    /// <summary>
-    /// How long a synchronous Explorer command may take to be acknowledged. A busy Explorer often needs
-    /// more than a few hundred milliseconds to activate a tab; the outcome is always verified by
-    /// observing the window afterwards, never by the acknowledgement alone.
-    /// </summary>
-    private const int ExplorerCommandTimeoutMs = 1_000;
-
     private bool TrySearchForTab(string targetPath, nint excludedTopLevelWindow, out nint tabHandle,
         out InternetExplorer? foundWindow)
     {
@@ -159,13 +152,8 @@ public partial class ExplorerWatcher
             var selected = await TabSelectionEngine.CycleToTabAsync(tabHandle,
                 () => ExplorerWindowDiscovery.GetAllExplorerTabs(windowHandle).ToArray(),
                 () => GetActiveTabHandle(windowHandle),
-                index =>
-                {
-                    EnsureWindowIdentity(parentIdentity);
-                    EnsureWindowIdentity(tabIdentity);
-                    SelectTabByIndex(windowHandle, index);
-                },
-                totalTimeoutMs: timeoutMs, perStepTimeoutMs: 250, cancellationToken: CurrentCancellation);
+                index => TryPostTabSwitch(parentIdentity, tabIdentity, index),
+                totalTimeoutMs: timeoutMs, firstStepTimeoutMs: 250, cancellationToken: CurrentCancellation);
             EnsureWindowIdentity(parentIdentity);
             EnsureWindowIdentity(tabIdentity);
             return selected;
@@ -188,22 +176,47 @@ public partial class ExplorerWatcher
         }
     }
 
-    internal void SelectLastTab(nint windowHandle)
+    /// <summary>Only search for a reordered tab if Explorer actually switched to a different tab.</summary>
+    private async Task<bool> SelectKnownTabAsync(WindowIdentity frame, WindowIdentity tab, int index)
     {
-        var count = ExplorerWindowDiscovery.GetAllExplorerTabs(windowHandle).Count();
-        if (count > 0)
-            WinApi.TrySendMessage(windowHandle, WinApi.WM_COMMAND, 0xA221, count, ExplorerCommandTimeoutMs);
+        EnsureWindowIdentity(frame);
+        EnsureWindowIdentity(tab);
+        var previous = GetActiveTabHandle(frame.Handle);
+        if (previous == tab.Handle)
+            return true;
+        if (previous == 0 || !TryPostTabSwitch(frame, tab, index))
+            return false;
+
+        var active = await Helper.DoUntilConditionAsync(() => GetActiveTabHandle(frame.Handle),
+            handle => handle != 0 && handle != previous, AppendedTabActivationWaitMs, 20, CurrentCancellation);
+        EnsureWindowIdentity(frame);
+        EnsureWindowIdentity(tab);
+        if (active == tab.Handle)
+            return true;
+        ExplorerDebugLog.Write($"Tab switch not observed at requested index hwnd={frame.Handle} tab={tab.Handle} index={index} active={active}");
+        return active != 0 && active != previous && await SelectTabByHandle(frame.Handle, tab.Handle, bringToFront: false);
     }
 
-    private void SelectTabByIndex(nint windowHandle, int index)
+    private bool TryPostTabSwitch(WindowIdentity frame, WindowIdentity tab, int index)
     {
-        EnsureCurrentMerge();
-        // A slow acknowledgement is not a failed switch: the caller keeps observing the active tab.
-        var startedAt = Environment.TickCount64;
-        if (!WinApi.TrySendMessage(windowHandle, WinApi.WM_COMMAND, 0xA221, index + 1, ExplorerCommandTimeoutMs))
+        // A synchronous WM_COMMAND can reenter Explorer during view initialization. Probe without side
+        // effects, then leave the switch to its normal message loop. The caller observes the active HWND.
+        EnsureWindowIdentity(frame);
+        if (!IsWindowAnswering(frame.Handle))
         {
-            var error = Marshal.GetLastWin32Error();
-            ExplorerDebugLog.Write($"Tab switch command not acknowledged hwnd={windowHandle} index={index} error={error} elapsed={Environment.TickCount64 - startedAt}");
+            ExplorerDebugLog.Write($"Tab switch skipped; frame not answering hwnd={frame.Handle} index={index}");
+            return false;
         }
+        EnsureWindowIdentity(frame);
+        EnsureWindowIdentity(tab);
+        if (WinApi.GetParent(tab.Handle) != frame.Handle ||
+            !ExplorerWindowDiscovery.GetAllExplorerTabs(frame.Handle).Skip(index).Any())
+            return false;
+        if (GetActiveTabHandle(frame.Handle) == tab.Handle)
+            return true;
+        if (WinApi.PostMessage(frame.Handle, WinApi.WM_COMMAND, 0xA221, index + 1))
+            return true;
+        ExplorerDebugLog.Write($"Tab switch could not be posted hwnd={frame.Handle} index={index} error={Marshal.GetLastWin32Error()}");
+        return false;
     }
 }

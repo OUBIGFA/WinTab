@@ -141,7 +141,6 @@ public partial class ExplorerWatcher
         // at this index and is brought to the front once it has arrived at the location. Until it is in
         // front, focus Explorer reports for its view is this merge's doing, not a native file-location request.
         var createdAtLocation = false;
-        var appendedIndex = 0;
         var focusGuarded = false;
         var lockHeld = false;
 
@@ -159,10 +158,15 @@ public partial class ExplorerWatcher
                     if (TrySearchForTab(windowToOpen.Location, windowToOpen.Handle, out var existingTab, out var existingWindow))
                     {
                         windowHandle = WinApi.GetParent(existingTab);
-                        if (!await SelectTabByHandle(windowHandle, existingTab))
+                        if (existingWindow == null || !TryGetTrackedEntry(existingWindow, out var entry))
+                            return false;
+                        bool AtRequestedFolder() => IsCurrentWindow(existingWindow, entry.Value) &&
+                            IsCurrentTab(entry.Value, existingTab) && AreLocationsEquivalent(entry.Value.Location ?? "", windowToOpen.Location);
+                        if (!await WaitForTabReadyAsync(existingWindow, AtRequestedFolder) ||
+                            !await SelectTabByHandle(windowHandle, existingTab))
                             return false;
                         EnsureCurrentMerge();
-                        if (existingWindow == null || !await SelectItemsInReusedTabAsync(existingWindow, windowToOpen.SelectedItems))
+                        if (!AtRequestedFolder() || !await SelectItemsInReusedTabAsync(existingWindow, windowToOpen.SelectedItems))
                         {
                             ExplorerDebugLog.Write($"OpenTab reuse-selection-failed target={windowToOpen.Location}");
                             return false;
@@ -195,7 +199,6 @@ public partial class ExplorerWatcher
                     var currentTabs = ExplorerWindowDiscovery.GetAllExplorerTabs(mainWindowHWnd).ToArray();
                     ExplorerDebugLog.Write($"OpenTab main={mainWindowHWnd} tabs={currentTabs.Length} target={windowToOpen.Location}");
 
-                    appendedIndex = currentTabs.Length;
                     newTabHandle = await CreateTabAtLocationAsync(mainWindowHWnd, mainWindowIdentity, currentTabs, windowToOpen.Location);
                     createdAtLocation = newTabHandle != 0;
                     if (createdAtLocation)
@@ -232,17 +235,6 @@ public partial class ExplorerWatcher
                         50, CurrentCancellation);
                     EnsureCurrentMerge();
 
-                    if (createdAtLocation)
-                    {
-                        if (window == null || !await WaitForNavigation(window, windowToOpen.Location, NavigationVerificationWaitMs))
-                        {
-                            ExplorerDebugLog.Write($"OpenTab direct ownership unconfirmed tab={newTabHandle} target={windowToOpen.Location}");
-                            return false;
-                        }
-                        EnsureWindowIdentity(mainWindowIdentity);
-                        EnsureWindowIdentity(candidateIdentity);
-                        newTabIdentity = candidateIdentity;
-                    }
                     if (window == null)
                     {
                         await CloseFailedNewTabAsync(mainWindowIdentity, newTabIdentity);
@@ -250,6 +242,22 @@ public partial class ExplorerWatcher
                         return false;
                     }
                     ExplorerDebugLog.Write($"OpenTab found-shell-window tab={newTabHandle} target={windowToOpen.Location}");
+                    if (createdAtLocation)
+                    {
+                        if (!await NavigateNewTabToTargetAsync(window, windowToOpen.Location, navigationStarted: true))
+                        {
+                            ExplorerDebugLog.Write($"OpenTab direct ownership unconfirmed tab={newTabHandle} target={windowToOpen.Location}");
+                            return false;
+                        }
+                        // A slow switch can still be in flight. Until activation is confirmed, the failure
+                        // path must leave this tab alone and return the original folder window to the user.
+                        if (!await ActivateAppendedTabAsync(mainWindowHWnd, mainWindowIdentity, newTabHandle, candidateIdentity, currentTabs.Length))
+                        {
+                            ExplorerDebugLog.Write($"OpenTab activation unconfirmed tab={newTabHandle} target={windowToOpen.Location}");
+                            return false;
+                        }
+                        newTabIdentity = candidateIdentity;
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -268,7 +276,7 @@ public partial class ExplorerWatcher
                 EnsureWindowIdentity(mainWindowIdentity);
                 EnsureWindowIdentity(newTabIdentity);
 
-                if (!await NavigateNewTabToTargetAsync(window, windowToOpen.Location, navigationStarted: createdAtLocation))
+                if (!createdAtLocation && !await NavigateNewTabToTargetAsync(window, windowToOpen.Location))
                 {
                     await CloseFailedNewTabAsync(mainWindowIdentity, newTabIdentity);
                     return false;
@@ -276,13 +284,6 @@ public partial class ExplorerWatcher
 
                 EnsureWindowIdentity(mainWindowIdentity);
                 EnsureWindowIdentity(newTabIdentity);
-                if (createdAtLocation &&
-                    !await ActivateAppendedTabAsync(mainWindowHWnd, mainWindowIdentity, newTabHandle, newTabIdentity, appendedIndex))
-                {
-                    ExplorerDebugLog.Write($"OpenTab activation-failed tab={newTabHandle} target={windowToOpen.Location}");
-                    await CloseFailedNewTabAsync(mainWindowIdentity, newTabIdentity);
-                    return false;
-                }
                 if (!createdAtLocation)
                     _restoreWindowToForeground(mainWindowHWnd);
                 if (!SelectItems(window, windowToOpen.SelectedItems))
@@ -486,23 +487,7 @@ public partial class ExplorerWatcher
                 WinApi.ShowWindow(windowHandle, WinApi.SW_SHOWNOACTIVATE);
                 _popupGuard.ScheduleOwnerSweep(windowHandle);
             }
-            if (GetActiveTabHandle(windowHandle) == tabHandle)
-                return await BringActivatedTabToFrontAsync(windowHandle, windowIdentity, tabHandle, tabIdentity);
-
-            var previousTab = GetActiveTabHandle(windowHandle);
-            SelectTabByIndex(windowHandle, tabIndex);
-            // Explorer has handled the command once the active tab changes; a change to another tab means
-            // the index no longer described the appended tab.
-            var active = await Helper.DoUntilConditionAsync(() => GetActiveTabHandle(windowHandle),
-                handle => handle == tabHandle || (handle != previousTab && handle != 0),
-                AppendedTabActivationWaitMs, 20, CurrentCancellation);
-            EnsureWindowIdentity(windowIdentity);
-            EnsureWindowIdentity(tabIdentity);
-            if (active == tabHandle)
-                return await BringActivatedTabToFrontAsync(windowHandle, windowIdentity, tabHandle, tabIdentity);
-
-            ExplorerDebugLog.Write($"Appended tab not active by index hwnd={windowHandle} tab={tabHandle} index={tabIndex} active={active}");
-            if (!await SelectTabByHandle(windowHandle, tabHandle, bringToFront: false))
+            if (!await SelectKnownTabAsync(windowIdentity, tabIdentity, tabIndex))
                 return false;
             return await BringActivatedTabToFrontAsync(windowHandle, windowIdentity, tabHandle, tabIdentity);
         }
@@ -536,42 +521,40 @@ public partial class ExplorerWatcher
     }
 
     /// <summary>
-    /// Closes a tab this merge created but could not finish with. The tab is known to be ours, so the cleanup
-    /// gets its own bounded budget instead of the merge's: a merge that ran out of time while navigating or
-    /// waiting for the activation lock would otherwise leave the tab behind for good. Stopping the hook or
-    /// losing the shell still cancels it, and the window identities are checked before every command.
+    /// Close an owned tab only while it is active in a responsive frame. Explorer can apply a close sent
+    /// to a background tab to its active view. A posted close cannot be retracted or safely repeated.
     /// </summary>
     private async Task CloseFailedNewTabAsync(WindowIdentity parent, WindowIdentity tab)
     {
-        if (_disposed || tab.Handle == 0)
+        if (_disposed || !parent.IsCurrent || !tab.IsCurrent)
             return;
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(_shellLifetime.Token, _hookLifetime.Token);
-        budget.CancelAfter(FailedTabCleanupTimeoutMs);
         try
         {
-            for (var attempt = 0; attempt < 2; attempt++)
+            budget.Token.ThrowIfCancellationRequested();
+            if (!IsWindowAnswering(parent.Handle) || !parent.IsCurrent || !tab.IsCurrent ||
+                WinApi.GetParent(tab.Handle) != parent.Handle || GetActiveTabHandle(parent.Handle) != tab.Handle)
             {
-                if (!parent.IsCurrent || !tab.IsCurrent || WinApi.GetParent(tab.Handle) != parent.Handle)
-                    return;
-                budget.Token.ThrowIfCancellationRequested();
-                _internalTabCloses[tab] = 0;
-                _closedTabs.Ignore(tab);
-                // Closing a tab destroys its window while the command is handled; post it and observe.
-                if (!WinApi.PostMessage(tab.Handle, WinApi.WM_COMMAND, 0xA021, 1) && tab.IsCurrent)
-                {
-                    ReportStatus("Explorer did not accept cleanup of the newly created tab.");
-                    return;
-                }
-                var exists = await Helper.DoUntilConditionAsync(() => tab.IsCurrent,
-                    current => !current, 700, 50, budget.Token);
-                if (!exists)
-                    return;
+                ExplorerDebugLog.Write($"Leaving failed tab in place; active responsive target unconfirmed tab={tab.Handle}");
+                return;
             }
-            ReportStatus("The newly created tab could not be closed; no further close commands will be sent.");
+            budget.Token.ThrowIfCancellationRequested();
+            _internalTabCloses[tab] = 0;
+            if (!WinApi.PostMessage(tab.Handle, WinApi.WM_COMMAND, 0xA021, 1))
+            {
+                _internalTabCloses.TryRemove(tab, out _);
+                if (tab.IsCurrent)
+                    ReportStatus("Explorer did not accept cleanup of the newly created tab.");
+                return;
+            }
+            _closedTabs.Ignore(tab);
+            if (await Helper.DoUntilConditionAsync(() => tab.IsCurrent, current => !current,
+                    FailedTabCleanupTimeoutMs, 50, budget.Token))
+                ReportStatus("The newly created tab could not be closed; no further close commands will be sent.");
         }
         catch (OperationCanceledException)
         {
-            ExplorerDebugLog.Write($"Tab cleanup cancelled; no late close command was sent tab={tab.Handle}");
+            ExplorerDebugLog.Write($"Tab cleanup cancelled tab={tab.Handle}");
         }
     }
 }
