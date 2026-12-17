@@ -22,12 +22,12 @@ func (m *uiModel) renderExplorer(c *ui.Context, cp copyCatalog, dark bool) {
 				cur = "include"
 			}
 			m.segmentedOptionRow(c, "doubleClickCloseIncludeNotepad", cp.Scope, "",
-				[]string{"explorer", "include"}, []string{cp.ExplorerOnly, cp.IncludeNotepad}, cur, !s.DoubleClickCloseTab)
+				[]string{"explorer", "include"}, []string{cp.ExplorerOnly, cp.IncludeNotepad}, cur, false)
 			// Override callback semantics: doubleClickCloseIncludeNotepad sends bool to C# bridge
 		})
 		m.toggleRow(c, "doubleClickEmptyArea", cp.EmptyDoubleClick, cp.EmptyDoubleClickD, s.DoubleClickEmptyArea, false, func() {
 			m.segmentedOptionRow(c, "doubleClickEmptyAreaAction", cp.EmptyAction, "",
-				[]string{"Parent", "Back"}, []string{cp.Parent, cp.Back}, s.DoubleClickEmptyAreaAction, !s.DoubleClickEmptyArea)
+				[]string{"Parent", "Back"}, []string{cp.Parent, cp.Back}, s.DoubleClickEmptyAreaAction, false)
 		})
 		m.toggleRow(c, "middleClickForegroundTab", cp.MiddleClick, cp.MiddleClickDesc, s.MiddleClickForegroundTab, false, nil)
 		m.toggleRow(c, "wheelSwitchTab", cp.Wheel, cp.WheelDesc, s.WheelSwitchTab, false, func() {
@@ -39,26 +39,26 @@ func (m *uiModel) renderExplorer(c *ui.Context, cp copyCatalog, dark bool) {
 				hint = cp.HighHint
 			}
 			m.segmentedOptionRow(c, "wheelSwitchSensitivity", cp.Sensitivity, hint,
-				[]string{"Low", "Medium", "High"}, []string{cp.Low, cp.Medium, cp.High}, s.WheelSwitchSensitivity, !s.WheelSwitchTab)
+				[]string{"Low", "Medium", "High"}, []string{cp.Low, cp.Medium, cp.High}, s.WheelSwitchSensitivity, false)
 		})
 	})
 
 	// Hold Ctrl + Shift context note
-	ui.Row(c).FillWidth().Padding(11, 16).Gap(8).Radius(t.Radius).Background(cardSubtleBackground(dark)).
+	ui.Row(c).FillWidth().Padding(10, 14).Gap(8).Radius(t.Radius).Background(cardSubtleBackground(dark)).
 		Border(1, t.Border).AlignItems(ui.Center).Children(func() {
-		ui.Icon(c, iconInfoCircle).FontSize(15).TextColor(t.TextMuted)
-		ui.Text(c, cp.Bypass).FontSize(13).TextColor(t.TextMuted)
+		ui.Icon(c, iconInfoCircle).FontSize(14).TextColor(t.TextMuted)
+		ui.Text(c, cp.Bypass).FontSize(12.5).TextColor(t.TextMuted)
 		keyCap(c, "Ctrl", dark)
-		ui.Text(c, "+").FontSize(13).TextColor(t.TextMuted)
+		ui.Text(c, "+").FontSize(12.5).TextColor(t.TextMuted)
 		keyCap(c, "Shift", dark)
-		ui.Text(c, cp.BypassEnd).FontSize(13).TextColor(t.TextMuted)
+		ui.Text(c, cp.BypassEnd).FontSize(12.5).TextColor(t.TextMuted)
 	})
 }
 
 func keyCap(c *ui.Context, text string, dark bool) {
 	t := c.Theme()
 	ui.Box(c).Padding(1, 6).Radius(4).Background(cardBackground(dark)).Border(1, t.Border).Children(func() {
-		ui.Text(c, text).FontSize(12).FontWeight(500)
+		ui.Text(c, text).FontSize(11.5).FontWeight(500)
 	})
 }
 
@@ -84,26 +84,26 @@ func (m *uiModel) renderRecovery(c *ui.Context, cp copyCatalog, dark bool) {
 			cp.Record, tabDesc, "reopenClosedTab", m.state.RecordClosedTabs, s.ReopenTabShortcutEnabled, dark)
 
 		// Apply bar (fixed vertical slot height so zero bounce)
-		ui.Row(c).FillWidth().Padding(13, 18).Gap(20).AlignItems(ui.Center).Background(cardSubtleBackground(dark)).Children(func() {
+		ui.Row(c).FillWidth().Padding(12, 16).Gap(20).AlignItems(ui.Center).Background(cardSubtleBackground(dark)).Children(func() {
 			dirty := m.dirty()
 			hasErr := m.state.ShortcutError != nil && *m.state.ShortcutError != ""
-			ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
+			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
 				ui.Text(c, cp.CaptureHint).FontSize(13).FontWeight(500)
 				switch {
 				case hasErr:
 					ui.Row(c).Gap(6).AlignItems(ui.Center).Role(ui.RoleAlert).Children(func() {
-						ui.Icon(c, iconDangerCircle).FontSize(14)
-						ui.Text(c, *m.state.ShortcutError).FontSize(12.5).FontWeight(500)
+						ui.Icon(c, iconDangerCircle).FontSize(14).TextColor(t.Danger)
+						ui.Text(c, *m.state.ShortcutError).FontSize(12.5).FontWeight(500).TextColor(t.Danger)
 					})
 				case dirty:
 					ui.Row(c).Gap(6).AlignItems(ui.Center).Role(ui.RoleStatus).Children(func() {
-						ui.Icon(c, iconInfoCircle).FontSize(14)
-						ui.Text(c, cp.Draft).FontSize(12.5).FontWeight(500)
+						ui.Icon(c, iconInfoCircle).FontSize(14).TextColor(t.Warning)
+						ui.Text(c, cp.Draft).FontSize(12.5).FontWeight(500).TextColor(t.Warning)
 					})
 				case m.shortcutApplied:
 					ui.Row(c).Gap(6).AlignItems(ui.Center).Role(ui.RoleStatus).Children(func() {
-						ui.Icon(c, iconCheck).FontSize(14)
-						ui.Text(c, cp.Applied).FontSize(12.5).FontWeight(500)
+						ui.Icon(c, iconCheck).FontSize(14).TextColor(t.Success)
+						ui.Text(c, cp.Applied).FontSize(12.5).FontWeight(500).TextColor(t.Success)
 					})
 				default:
 					ui.Text(c, cp.ShortcutsNote).FontSize(12.5).TextColor(t.TextMuted)
@@ -116,8 +116,8 @@ func (m *uiModel) renderRecovery(c *ui.Context, cp copyCatalog, dark bool) {
 				}
 				return ui.Button(c.Key("apply-shortcuts"), "")
 			}()
-			applyBtn.MinHeight(34).Label(cp.Apply).Disabled(m.pending["shortcuts"] || !dirty).Children(func() {
-				ui.Icon(c, iconCheck).FontSize(15)
+			applyBtn.MinHeight(30).Label(cp.Apply).Disabled(m.pending["shortcuts"] || !dirty).Children(func() {
+				ui.Icon(c, iconCheck).FontSize(14)
 				ui.Text(c, cp.Apply).SingleLine()
 			})
 			if applyBtn.Clicked() {
@@ -128,9 +128,9 @@ func (m *uiModel) renderRecovery(c *ui.Context, cp copyCatalog, dark bool) {
 
 	if m.state.SessionFeedback != nil && *m.state.SessionFeedback != "" {
 		ui.Row(c).FillWidth().Padding(10, 14).Gap(8).Margin(0, 0, 20, 0).Radius(t.Radius).
-			Background(cardSubtleBackground(dark)).Border(1, t.Border).AlignItems(ui.Center).Role(ui.RoleStatus).Children(func() {
-			ui.Icon(c, iconInfoCircle).FontSize(14)
-			ui.Text(c, *m.state.SessionFeedback).FontSize(13).FontWeight(500)
+			Background(successSurface(dark)).Border(1, successBorder(dark)).AlignItems(ui.Center).Role(ui.RoleStatus).Children(func() {
+			ui.Icon(c, iconCheck).FontSize(14).TextColor(t.Success)
+			ui.Text(c, *m.state.SessionFeedback).FontSize(12.5).FontWeight(500).TextColor(t.Text)
 		})
 	}
 
@@ -149,14 +149,14 @@ func (m *uiModel) renderRecovery(c *ui.Context, cp copyCatalog, dark bool) {
 				cur = "any"
 			}
 			m.segmentedOptionRow(c, "restoreOnAnyFolder", cp.RestoreMode, hint,
-				[]string{"normal", "any"}, []string{cp.NormalLaunch, cp.AnyFolder}, cur, !s.RestoreTabs)
+				[]string{"normal", "any"}, []string{cp.NormalLaunch, cp.AnyFolder}, cur, false)
 		})
 	})
 
 	// Recovery scope & exceptions collapsible
-	ui.Box(c).FillWidth().Padding(12, 18).Radius(10).Background(cardBackground(dark)).Border(1, t.Border).Children(func() {
+	ui.Box(c).FillWidth().Padding(11, 16).Radius(t.Radius).Background(cardBackground(dark)).Border(1, t.Border).Children(func() {
 		ui.Collapsible(c.Key("recovery-details"), cp.RecoveryDetails, &m.detailsOpen, func() {
-			ui.Text(c, cp.RecoveryNotes).FontSize(13).TextColor(t.TextMuted).Padding(6, 0, 0, 0)
+			ui.Text(c, cp.RecoveryNotes).FontSize(12.5).TextColor(t.TextMuted).Padding(6, 0, 0, 0)
 		})
 	})
 }
@@ -174,11 +174,11 @@ func (m *uiModel) recoveryCommandBlock(
 		blockKey = "cmd-group"
 	}
 
-	ui.Column(c.Key(blockKey)).FillWidth().Padding(14, 18).Gap(12).Children(func() {
-		ui.Row(c).FillWidth().Gap(20).AlignItems(ui.Center).Children(func() {
-			ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
-				ui.Text(c, title).FontSize(14).FontWeight(600)
-				ui.Text(c, scope).FontSize(12.5).TextColor(t.TextMuted)
+	ui.Column(c.Key(blockKey)).FillWidth().Padding(12, 16).Gap(10).Children(func() {
+		ui.Row(c).FillWidth().Gap(16).AlignItems(ui.Center).Children(func() {
+			ui.Row(c).Grow(1).MinWidth(0).Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, title).FontSize(13.5).FontWeight(600)
+				pillTag(c, scope, dark)
 			})
 			restoring := m.state.SessionBusy || m.pending["restore"]
 			btnLabel := cp.Restore
@@ -198,11 +198,11 @@ func (m *uiModel) recoveryCommandBlock(
 			}
 		})
 
-		ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).Children(func() {
 			checked := shortcutEnabled
-			cb := ui.Checkbox(c.Key("cb-"+blockKey), &checked, cp.Shortcut).
-				Label(enableLabel).Disabled(m.pending["shortcuts"])
-			if cb.Changed() {
+			sw := renderThemedSwitch(c, "en-"+blockKey, &checked, enableLabel, m.pending["shortcuts"], ui.Element{}, ui.Element{}, dark)
+			ui.Text(c, cp.Shortcut).FontSize(13).FontWeight(500)
+			if sw.Changed() {
 				ge, te := s.RestoreGroupShortcutEnabled, s.ReopenTabShortcutEnabled
 				if group {
 					ge = checked
@@ -212,7 +212,7 @@ func (m *uiModel) recoveryCommandBlock(
 				m.saveShortcuts(ge, te, false)
 			}
 			ui.Spacer(c)
-			ui.Icon(c, iconKeyboard).FontSize(15).TextColor(t.TextMuted)
+			ui.Icon(c, iconKeyboard).FontSize(14).TextColor(t.TextMuted)
 			hasErr := m.state.ShortcutError != nil && *m.state.ShortcutError != ""
 			if shortcutField(c.Key("in-"+blockKey), draft, capture, inputLabel, cp.CaptureHelp, hasErr) {
 				m.shortcutApplied = false
@@ -222,9 +222,9 @@ func (m *uiModel) recoveryCommandBlock(
 		ui.Row(c).FillWidth().Gap(24).Padding(10, 0, 0, 0).BorderWidth(1, 0, 0, 0).
 			BorderColor(dividerColor(dark)).AlignItems(ui.Center).Children(func() {
 			var subTitleEl, subDescEl ui.Element
-			ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
-				subTitleEl = ui.Text(c, subTitle).FontSize(13.5).FontWeight(500)
-				subDescEl = ui.Text(c, subDesc).FontSize(12.5).TextColor(t.TextMuted)
+			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+				subTitleEl = ui.Text(c, subTitle).FontSize(13).FontWeight(500)
+				subDescEl = ui.Text(c, subDesc).FontSize(12).TextColor(t.TextMuted)
 			})
 			val := subChecked
 			if renderThemedSwitch(c, subKey, &val, subTitle, subDisabled || m.pending[subKey], subTitleEl, subDescEl, dark).Changed() {
@@ -239,8 +239,8 @@ func (m *uiModel) renderPreferences(c *ui.Context, cp copyCatalog, dark bool) {
 	s := m.state.Settings
 
 	settingGroup(c, cp.Appearance, dark, func() {
-		ui.Row(c).FillWidth().Padding(14, 18).Gap(20).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, cp.ThemeLabel).FontSize(14).FontWeight(600).Grow(1)
+		ui.Row(c).FillWidth().Padding(11, 16).Gap(20).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, cp.ThemeLabel).FontSize(13.5).FontWeight(600).Grow(1)
 			themes := []string{"Light", "Dark", "System"}
 			idx := 0
 			for i, value := range themes {
@@ -253,8 +253,8 @@ func (m *uiModel) renderPreferences(c *ui.Context, cp copyCatalog, dark bool) {
 				m.set("theme", themes[idx])
 			}
 		})
-		ui.Row(c).FillWidth().Padding(14, 18).Gap(20).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, cp.LanguageLabel).FontSize(14).FontWeight(600).Grow(1)
+		ui.Row(c).FillWidth().Padding(11, 16).Gap(20).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, cp.LanguageLabel).FontSize(13.5).FontWeight(600).Grow(1)
 			idx := 0
 			if m.language() == "en-US" {
 				idx = 1
@@ -280,10 +280,10 @@ func (m *uiModel) renderPreferences(c *ui.Context, cp copyCatalog, dark bool) {
 		m.toggleRow(c, "autoUpdate", cp.AutoUpdate, cp.AutoUpdateDesc, s.AutoUpdate, false, nil)
 	})
 
-	ui.Row(c).FillWidth().Padding(11, 16).Gap(8).Radius(t.Radius).Background(cardSubtleBackground(dark)).
+	ui.Row(c).FillWidth().Padding(10, 14).Gap(8).Radius(t.Radius).Background(cardSubtleBackground(dark)).
 		Border(1, t.Border).AlignItems(ui.Center).Children(func() {
-		ui.Icon(c, iconInfoCircle).FontSize(15).TextColor(t.TextMuted)
-		ui.Text(c, cp.Running).FontSize(13).TextColor(t.TextMuted)
+		ui.Icon(c, iconInfoCircle).FontSize(14).TextColor(t.TextMuted)
+		ui.Text(c, cp.Running).FontSize(12.5).TextColor(t.TextMuted)
 	})
 }
 
@@ -291,25 +291,22 @@ func (m *uiModel) renderAbout(c *ui.Context, cp copyCatalog, dark bool) {
 	t := c.Theme()
 
 	// Product identity card
-	ui.Row(c).FillWidth().Padding(18, 20).Gap(18).Margin(0, 0, 20, 0).Radius(10).
+	ui.Row(c).FillWidth().Padding(16, 18).Gap(16).Margin(0, 0, 24, 0).Radius(t.Radius).
 		Background(cardBackground(dark)).Border(1, t.Border).AlignItems(ui.Center).Children(func() {
-		brandLogoPlate(c, dark, 52, 6, 12)
+		brandLogoPlate(c, dark, 48, 5, 10)
 		ui.Column(c).Grow(1).MinWidth(0).Gap(4).Children(func() {
-			ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, "WinTab").FontSize(20).FontWeight(600).Role(ui.RoleHeading).Level(2)
-				ui.Badge(c, fmt.Sprintf("v%s", m.state.Version))
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, "WinTab").FontSize(18).FontWeight(600).Role(ui.RoleHeading).Level(2)
+				pillTag(c, fmt.Sprintf("v%s", m.state.Version), dark)
 			})
-			ui.Text(c, cp.AboutDescription).FontSize(13.5).TextColor(t.TextMuted)
+			ui.Text(c, cp.AboutDescription).FontSize(13).TextColor(t.TextMuted)
 		})
 	})
 
 	// Key facts card
 	settingGroup(c, "", dark, func() {
-		factRow(c, cp.Version, func() {
-			ui.Textf(c, "v%s", m.state.Version).FontSize(13.5).FontWeight(500)
-		})
 		factRow(c, cp.LicenseLabel, func() {
-			ui.Text(c, cp.License).FontSize(13.5).FontWeight(500)
+			ui.Text(c, cp.License).FontSize(13).FontWeight(500)
 		})
 		factRow(c, cp.Repository, func() {
 			lnk := ui.Link(c.Key("repo-link"), cp.Project, "").Tooltip(cp.OpenSource)
@@ -321,14 +318,14 @@ func (m *uiModel) renderAbout(c *ui.Context, cp copyCatalog, dark bool) {
 
 	// Updates & support
 	settingGroup(c, cp.Support, dark, func() {
-		ui.Row(c).FillWidth().Padding(14, 18).Gap(24).AlignItems(ui.Center).Children(func() {
-			ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
-				ui.Text(c, cp.Updates).FontSize(14).FontWeight(600)
+		ui.Row(c).FillWidth().Padding(11, 16).Gap(24).AlignItems(ui.Center).Children(func() {
+			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+				ui.Text(c, cp.Updates).FontSize(13.5).FontWeight(600)
 				ui.Text(c, cp.UpdatesDesc).FontSize(12.5).TextColor(t.TextMuted)
 				if m.state.UpdateFeedback != nil && *m.state.UpdateFeedback != "" {
 					ui.Row(c).Margin(4, 0, 0, 0).Gap(6).AlignItems(ui.Center).Role(ui.RoleStatus).Children(func() {
-						ui.Icon(c, iconCheck).FontSize(14)
-						ui.Text(c, *m.state.UpdateFeedback).FontSize(12.5).FontWeight(500)
+						ui.Icon(c, iconCheck).FontSize(14).TextColor(t.Success)
+						ui.Text(c, *m.state.UpdateFeedback).FontSize(12.5).FontWeight(500).TextColor(t.Success)
 					})
 				}
 			})
@@ -350,9 +347,9 @@ func (m *uiModel) renderAbout(c *ui.Context, cp copyCatalog, dark bool) {
 			}
 		})
 
-		ui.Row(c).FillWidth().Padding(14, 18).Gap(24).AlignItems(ui.Center).Children(func() {
-			ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
-				ui.Text(c, cp.Logs).FontSize(14).FontWeight(600)
+		ui.Row(c).FillWidth().Padding(11, 16).Gap(24).AlignItems(ui.Center).Children(func() {
+			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+				ui.Text(c, cp.Logs).FontSize(13.5).FontWeight(600)
 				ui.Text(c, cp.LogsDesc).FontSize(12.5).TextColor(t.TextMuted)
 			})
 			logsBtn := ui.Button(c.Key("btn-logs"), "").Label(cp.Logs).Disabled(m.pending["logs"]).Children(func() {
@@ -368,8 +365,8 @@ func (m *uiModel) renderAbout(c *ui.Context, cp copyCatalog, dark bool) {
 
 func factRow(c *ui.Context, label string, right func()) {
 	t := c.Theme()
-	ui.Row(c).FillWidth().Padding(12, 18).Gap(24).Justify(ui.SpaceBetween).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, label).FontSize(13.5).TextColor(t.TextMuted)
+	ui.Row(c).FillWidth().Padding(11, 16).Gap(24).Justify(ui.SpaceBetween).AlignItems(ui.Center).Children(func() {
+		ui.Text(c, label).FontSize(13).TextColor(t.TextMuted)
 		right()
 	})
 }

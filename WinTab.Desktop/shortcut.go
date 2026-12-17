@@ -107,8 +107,8 @@ func shortcutField(c *ui.Context, value *string, cap *shortcutCapture, label, to
 
 	in := ui.TextInput(c, value).
 		Width(184).
-		Padding(t.Space(1.5), t.Space(2.5)).
-		FontSize(13.5).
+		Padding(t.Space(1.25), t.Space(2.5)).
+		FontSize(13).
 		MaxLength(128).
 		Label(label).
 		Tooltip(tooltip).

@@ -319,16 +319,16 @@ func TestSessionRecoveryZeroVerticalJump(t *testing.T) {
 			tt.ClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
 		}
 
-		clickRole(ui.RoleCheckBox, cp.EnableGroup)
-		assertZeroShift("uncheck enable-group")
-		clickRole(ui.RoleCheckBox, cp.EnableGroup)
-		assertZeroShift("recheck enable-group")
-		clickRole(ui.RoleCheckBox, cp.EnableTab)
-		assertZeroShift("uncheck enable-tab")
-		clickRole(ui.RoleCheckBox, cp.EnableTab)
-		assertZeroShift("recheck enable-tab")
+		clickRole(ui.RoleSwitch, cp.EnableGroup)
+		assertZeroShift("disable enable-group")
+		clickRole(ui.RoleSwitch, cp.EnableGroup)
+		assertZeroShift("reenable enable-group")
+		clickRole(ui.RoleSwitch, cp.EnableTab)
+		assertZeroShift("disable enable-tab")
+		clickRole(ui.RoleSwitch, cp.EnableTab)
+		assertZeroShift("reenable enable-tab")
 
-		// Edit draft -> apply -> uncheck again: zero height shift across all states.
+		// Edit draft -> apply -> toggle again: zero height shift across all states.
 		clickRole(ui.RoleTextField, cp.GroupShortcut)
 		tt.CodeDown(ui.Ctrl, ui.CodeKeyK)
 		tt.CodeUp(0, ui.CodeKeyK)
@@ -338,8 +338,8 @@ func TestSessionRecoveryZeroVerticalJump(t *testing.T) {
 			t.Fatalf("%s expected applied text", lang)
 		}
 		assertZeroShift("applied shortcut")
-		clickRole(ui.RoleCheckBox, cp.EnableGroup)
-		assertZeroShift("checkbox after applied")
+		clickRole(ui.RoleSwitch, cp.EnableGroup)
+		assertZeroShift("switch after applied")
 
 		// Auto-restore switch toggle: zero height shift.
 		clickRole(ui.RoleSwitch, cp.AutoRestore)
@@ -458,8 +458,12 @@ func TestSidebarNavigationKeepsNeutralSelection(t *testing.T) {
 		if got := selectedPixel(cp.RecoveryNav); got != want {
 			t.Fatalf("%s focused selected item pixel=%+v, want neutral %+v", theme, got, want)
 		}
-		if got := selectedPixel(cp.Explorer); got == (color.RGBA{R: 23, G: 23, B: 23, A: 255}) || got == (color.RGBA{R: 245, G: 245, B: 245, A: 255}) {
-			t.Fatalf("%s previous item retained an accent pixel %+v", theme, got)
+		unselected := color.RGBA{R: 245, G: 245, B: 245, A: 255}
+		if theme == "Dark" {
+			unselected = color.RGBA{R: 17, G: 17, B: 17, A: 255}
+		}
+		if got := selectedPixel(cp.Explorer); got != unselected {
+			t.Fatalf("%s previous item pixel=%+v, want sidebar background %+v", theme, got, unselected)
 		}
 	}
 }

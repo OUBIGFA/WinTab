@@ -82,44 +82,49 @@ func (m *uiModel) renderSidebar(c *ui.Context, bar ui.TitleBar, cp copyCatalog, 
 
 func (m *uiModel) renderSidebarFooter(c *ui.Context, cp copyCatalog, dark bool) {
 	t := c.Theme()
-	ui.Column(c).Padding(12, 16, 16).Gap(4).BorderWidth(1, 0, 0, 0).BorderColor(dividerColor(dark)).Children(func() {
+	ui.Column(c).Padding(12, 16, 14).Gap(3).BorderWidth(1, 0, 0, 0).BorderColor(dividerColor(dark)).Children(func() {
 		statusText := cp.Connecting
 		statusIcon := (*ui.SVG)(nil)
+		iconColor := t.TextMuted
+		textColor := t.TextMuted
 		switch {
 		case m.loadError:
 			statusText = cp.LoadErrorTitle
 			statusIcon = iconDangerCircle
+			iconColor = t.Danger
+			textColor = t.Danger
 		case len(m.pending) > 0:
 			statusText = cp.Saving
 		case m.state != nil && m.state.ShellReady:
 			statusText = cp.Connected
 			statusIcon = iconCheck
+			iconColor = t.Success
 		}
 
 		ui.Row(c).Gap(7).AlignItems(ui.Center).Role(ui.RoleStatus).Children(func() {
 			if statusIcon != nil {
-				ui.Icon(c, statusIcon).FontSize(13).TextColor(t.TextMuted)
+				ui.Icon(c, statusIcon).FontSize(13).TextColor(iconColor)
 			} else {
-				ui.Spinner(c).FontSize(13).TextColor(t.TextMuted)
+				ui.Spinner(c).FontSize(13).TextColor(iconColor)
 			}
-			ui.Text(c, statusText).FontSize(12).TextColor(t.TextMuted).SingleLine()
+			ui.Text(c, statusText).FontSize(12).TextColor(textColor).SingleLine()
 		})
 		if m.state != nil {
-			ui.Textf(c, "WinTab v%s", m.state.Version).FontSize(12).TextColor(t.TextMuted).Padding(0, 0, 0, 20)
+			ui.Textf(c, "WinTab v%s", m.state.Version).FontSize(11.5).TextColor(t.TextMuted).Padding(0, 0, 0, 20)
 		}
 	})
 }
 
 func (m *uiModel) renderCompactNav(c *ui.Context, cp copyCatalog, dark bool) {
 	t := c.Theme()
-	ui.Row(c).FillWidth().Padding(8, 16).Gap(6).Background(sidebarBackground(dark)).
+	ui.Row(c).FillWidth().Padding(8, 16).Gap(4).Background(sidebarBackground(dark)).
 		BorderWidth(0, 0, 1, 0).BorderColor(t.Border).FocusGroup(ui.Horizontal).Role(ui.RoleTabList).Label(cp.Navigation).Children(func() {
 		for _, item := range m.sections(cp) {
 			active := item.id == m.section
-			btn := ui.ButtonBase(c.Key("nav-"+item.id)).Padding(6, 10).Radius(t.Radius).Gap(6).AlignItems(ui.Center).
+			btn := ui.ButtonBase(c.Key("nav-"+item.id)).Padding(5, 10).Radius(6).Gap(6).AlignItems(ui.Center).
 				Role(ui.RoleTab).Label(item.label)
 			if active {
-				btn.Background(t.Background).Border(1, t.Border).Current(ui.CurrentPage)
+				btn.Background(t.SurfacePressed).Current(ui.CurrentPage)
 			} else if btn.Hovered() {
 				btn.Background(t.SurfaceHover)
 			}
@@ -144,7 +149,7 @@ func (m *uiModel) renderTitleBar(c *ui.Context, bar ui.TitleBar, cp copyCatalog,
 	t := c.Theme()
 	h := max(bar.Height, 44)
 	header := ui.Box(c).FillWidth().Height(h).DragWindow().Background(t.Background).
-		BorderWidth(0, 0, 1, 0).BorderColor(t.Border)
+		BorderWidth(0, 0, 1, 0).BorderColor(dividerColor(dark))
 
 	header.Children(func() {
 		padX := float32(36)
@@ -200,7 +205,7 @@ func (m *uiModel) renderTitleBar(c *ui.Context, bar ui.TitleBar, cp copyCatalog,
 
 func ghostIconButton(c *ui.Context, ic *ui.SVG, label string, disabled bool) ui.Element {
 	t := c.Theme()
-	btn := ui.ButtonBase(c).Size(30, 30).Radius(t.Radius).Center().
+	btn := ui.ButtonBase(c).Size(28, 28).Radius(6).Center().
 		Disabled(disabled).Label(label).Tooltip(label)
 	if !disabled && btn.Hovered() {
 		btn.Background(t.SurfaceHover)
@@ -210,15 +215,15 @@ func ghostIconButton(c *ui.Context, ic *ui.SVG, label string, disabled bool) ui.
 		if !disabled && btn.Hovered() {
 			col = t.Text
 		}
-		ui.Icon(c, ic).FontSize(15).TextColor(col)
+		ui.Icon(c, ic).FontSize(14).TextColor(col)
 	})
 	return btn
 }
 
 func (m *uiModel) renderWorkspace(c *ui.Context, cp copyCatalog, current navEntry, dark, compact bool) {
-	padTop, padX, padBottom := float32(24), float32(36), float32(22)
+	padTop, padX, padBottom := float32(22), float32(36), float32(24)
 	if compact {
-		padTop, padX, padBottom = 18, 16, 20
+		padTop, padX, padBottom = 16, 16, 20
 	}
 
 	ui.Scroll(c.Key("scroll-" + m.section)).TrackScroll(&m.workspaceScroll).Grow(1).FillWidth().Children(func() {
@@ -233,14 +238,14 @@ func (m *uiModel) renderWorkspace(c *ui.Context, cp copyCatalog, current navEntr
 			}
 
 			// Page header
-			ui.Column(c.Key("page-header")).Gap(4).Margin(0, 0, 20, 0).Children(func() {
-				h1 := ui.Text(c, current.label).FontSize(24).FontWeight(600).
+			ui.Column(c.Key("page-header")).Gap(4).Margin(0, 0, 18, 0).Children(func() {
+				h1 := ui.Text(c, current.label).FontSize(20).FontWeight(600).
 					Role(ui.RoleHeading).Level(1).Focusable().TabStop(false).Bind(&m.heading)
 				if m.focusHeading {
 					h1.Focus(ui.FocusOptions{PreventScroll: true})
 					m.focusHeading = false
 				}
-				ui.Text(c, current.intro).FontSize(13.5).TextColor(c.Theme().TextMuted)
+				ui.Text(c, current.intro).FontSize(13).TextColor(c.Theme().TextMuted)
 			})
 
 			m.renderNotices(c, cp, dark)
@@ -261,11 +266,11 @@ func (m *uiModel) renderWorkspace(c *ui.Context, cp copyCatalog, current navEntr
 
 func (m *uiModel) renderConnection(c *ui.Context, cp copyCatalog) {
 	t := c.Theme()
-	ui.Column(c).Padding(40, 0).Gap(14).Role(ui.RoleStatus).Children(func() {
+	ui.Column(c).Padding(40, 0).Gap(12).Role(ui.RoleStatus).Children(func() {
 		if m.loadError {
-			ui.Icon(c, iconDangerCircle).FontSize(26).TextColor(t.TextMuted)
-			ui.Text(c, cp.LoadErrorTitle).FontSize(22).FontWeight(600).Role(ui.RoleHeading).Level(1)
-			ui.Text(c, cp.LoadError).TextColor(t.TextMuted)
+			ui.Icon(c, iconDangerCircle).FontSize(24).TextColor(t.Danger)
+			ui.Text(c, cp.LoadErrorTitle).FontSize(20).FontWeight(600).Role(ui.RoleHeading).Level(1)
+			ui.Text(c, cp.LoadError).FontSize(13).TextColor(t.TextMuted)
 			if ui.PrimaryButton(c, "").Children(func() {
 				ui.Icon(c, iconRefresh)
 				ui.Text(c, cp.Retry).SingleLine()
@@ -275,9 +280,9 @@ func (m *uiModel) renderConnection(c *ui.Context, cp copyCatalog) {
 			}
 			return
 		}
-		ui.Spinner(c).FontSize(26).TextColor(t.TextMuted)
-		ui.Text(c, cp.LoadTitle).FontSize(22).FontWeight(600).Role(ui.RoleHeading).Level(1)
-		ui.Text(c, cp.Connecting).TextColor(t.TextMuted)
+		ui.Spinner(c).FontSize(24).TextColor(t.TextMuted)
+		ui.Text(c, cp.LoadTitle).FontSize(20).FontWeight(600).Role(ui.RoleHeading).Level(1)
+		ui.Text(c, cp.Connecting).FontSize(13).TextColor(t.TextMuted)
 	})
 }
 
@@ -296,25 +301,32 @@ func (m *uiModel) renderNotices(c *ui.Context, cp copyCatalog, dark bool) {
 		return
 	}
 	t := c.Theme()
-	ui.Row(c).Padding(12, 16).Gap(10).Margin(0, 0, 16, 0).Radius(10).
-		Background(cardSubtleBackground(dark)).Border(1, t.Border).AlignItems(ui.Start).
+	ui.Row(c).Padding(11, 14).Gap(10).Margin(0, 0, 20, 0).Radius(t.Radius).
+		Background(dangerSurface(dark)).Border(1, dangerBorder(dark)).AlignItems(ui.Start).
 		Role(ui.RoleAlert).Label(strings.Join(messages, " ")).Children(func() {
-		ui.Icon(c, iconDangerCircle).FontSize(16).Margin(2, 0, 0, 0)
-		ui.Column(c).Grow(1).MinWidth(0).Gap(4).Children(func() {
+		ui.Icon(c, iconDangerCircle).FontSize(15).TextColor(t.Danger).Margin(2, 0, 0, 0)
+		ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
 			for _, msg := range messages {
-				ui.Text(c, msg).FontSize(13.5)
+				ui.Text(c, msg).FontSize(13).TextColor(t.Text)
 			}
 		})
 	})
 }
 
+func pillTag(c *ui.Context, text string, dark bool) {
+	t := c.Theme()
+	ui.Box(c).Padding(2, 8).Radius(999).Background(pillBackground(dark)).Children(func() {
+		ui.Text(c, text).FontSize(11.5).FontWeight(500).TextColor(t.TextMuted).SingleLine()
+	})
+}
+
 func settingGroup(c *ui.Context, title string, dark bool, body func()) {
 	t := c.Theme()
-	ui.Column(c).FillWidth().Gap(8).Margin(0, 0, 16, 0).Children(func() {
+	ui.Column(c).FillWidth().Gap(8).Margin(0, 0, 24, 0).Children(func() {
 		if title != "" {
-			ui.Text(c, title).FontSize(13).FontWeight(600).TextColor(t.TextMuted).Role(ui.RoleHeading).Level(2)
+			ui.Text(c, title).FontSize(12.5).FontWeight(600).TextColor(t.TextMuted).Role(ui.RoleHeading).Level(2)
 		}
-		ui.Column(c).FillWidth().Radius(10).Clip().Background(cardBackground(dark)).Border(1, t.Border).
+		ui.Column(c).FillWidth().Radius(t.Radius).Clip().Background(cardBackground(dark)).Border(1, t.Border).
 			Dividers(1, dividerColor(dark)).Children(body)
 	})
 }
@@ -322,7 +334,10 @@ func settingGroup(c *ui.Context, title string, dark bool, body func()) {
 func renderThemedSwitch(c *ui.Context, key string, val *bool, title string, disabled bool, titleEl, descEl ui.Element, dark bool) ui.Element {
 	var sw ui.Element
 	build := func() {
-		sw = ui.Switch(c.Key("sw-"+key), val).Disabled(disabled).Label(title).LabelledBy(titleEl)
+		sw = ui.Switch(c.Key("sw-"+key), val).Disabled(disabled).Label(title)
+		if titleEl.Valid() {
+			sw.LabelledBy(titleEl)
+		}
 		if descEl.Valid() {
 			sw.DescribedBy(descEl)
 		}
@@ -337,23 +352,24 @@ func renderThemedSwitch(c *ui.Context, key string, val *bool, title string, disa
 
 func (m *uiModel) toggleRow(c *ui.Context, key, title, desc string, checked, disabled bool, extra func()) {
 	t := c.Theme()
-	ui.Column(c.Key(key)).FillWidth().Padding(12, 18).Children(func() {
+	dark := m.dark()
+	ui.Column(c.Key(key)).FillWidth().Padding(11, 16).Children(func() {
 		ui.Row(c).FillWidth().Gap(24).AlignItems(ui.Center).Children(func() {
 			var titleEl, descEl ui.Element
-			ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
-				titleEl = ui.Text(c, title).FontSize(14).FontWeight(600)
+			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+				titleEl = ui.Text(c, title).FontSize(13.5).FontWeight(600)
 				if desc != "" {
 					descEl = ui.Text(c, desc).FontSize(12.5).TextColor(t.TextMuted)
 				}
 			})
 			val := checked
-			if renderThemedSwitch(c, key, &val, title, disabled || m.pending[key], titleEl, descEl, m.dark()).Changed() {
+			if renderThemedSwitch(c, key, &val, title, disabled || m.pending[key], titleEl, descEl, dark).Changed() {
 				m.set(key, val)
 			}
 		})
 		if extra != nil {
 			ui.Column(c).FillWidth().Margin(10, 0, 0, 0).Padding(10, 0, 0, 0).
-				BorderWidth(1, 0, 0, 0).BorderColor(t.Border).Children(extra)
+				BorderWidth(1, 0, 0, 0).BorderColor(dividerColor(dark)).Children(extra)
 		}
 	})
 }
@@ -371,7 +387,7 @@ func (m *uiModel) segmentedOptionRow(c *ui.Context, key, label, hint string, val
 		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
 			ui.Text(c, label).FontSize(13).FontWeight(500)
 			if hint != "" {
-				ui.Text(c, hint).FontSize(12.5).TextColor(t.TextMuted)
+				ui.Text(c, hint).FontSize(12).TextColor(t.TextMuted)
 			}
 		})
 		idx := selected

@@ -198,7 +198,7 @@ func (d *Desktop) open(state State) {
 
 	area := mygo.Screen.DisplayNearestPoint(mygo.Screen.CursorScreenPoint()).WorkArea
 	width, height := initialSize(state.Settings.FormSize, area.Width, area.Height)
-	bg := "#ffffff"
+	bg := "#fafafa"
 	// accept has already applied the preference, so the effective appearance includes the system choice.
 	if mygo.Theme.IsDark() {
 		bg = "#161616"

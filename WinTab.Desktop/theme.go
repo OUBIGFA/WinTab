@@ -29,29 +29,29 @@ func appTheme(c *ui.Context, dark bool) *ui.Theme {
 		t.Surface = ui.Hex("#262626")
 		t.SurfaceHover = ui.Hex("#303030")
 		t.SurfacePressed = ui.Hex("#3a3a3a")
-		t.Border = ui.Hex("#323232")
+		t.Border = ui.Hex("#2d2d2d")
 		t.Text = ui.Hex("#f5f5f5")
 		t.TextMuted = ui.Hex("#a3a3a3")
 		t.AccentText = ui.Hex("#171717")
 		t.InactiveAccent = ui.Hex("#a3a3a3")
-		t.Danger = ui.Hex("#f5f5f5")
-		t.Warning = ui.Hex("#d4d4d4")
-		t.Success = ui.Hex("#f5f5f5")
+		t.Danger = ui.Hex("#e5484d")
+		t.Warning = ui.Hex("#f5a623")
+		t.Success = ui.Hex("#4cc38a")
 		t.Scrollbar = ui.RGBA(255, 255, 255, 0.30)
 		t.Inverse = ui.Hex("#f5f5f5")
 		t.InverseText = ui.Hex("#171717")
 	} else {
-		t.Background = ui.Hex("#ffffff")
-		t.Surface = ui.Hex("#f4f4f4")
+		t.Background = ui.Hex("#fafafa")
+		t.Surface = ui.Hex("#f2f2f2")
 		t.SurfaceHover = ui.Hex("#e8e8e8")
 		t.SurfacePressed = ui.Hex("#dcdcdc")
-		t.Border = ui.Hex("#d8d8d8")
+		t.Border = ui.Hex("#e2e2e2")
 		t.Text = ui.Hex("#171717")
 		t.TextMuted = ui.Hex("#525252")
 		t.InactiveAccent = ui.Hex("#525252")
-		t.Danger = ui.Hex("#171717")
-		t.Warning = ui.Hex("#525252")
-		t.Success = ui.Hex("#171717")
+		t.Danger = ui.Hex("#dc2626")
+		t.Warning = ui.Hex("#b45309")
+		t.Success = ui.Hex("#15803d")
 		t.Scrollbar = ui.RGBA(23, 23, 23, 0.28)
 		t.Inverse = ui.Hex("#171717")
 		t.InverseText = ui.Hex("#fafafa")
@@ -75,28 +75,63 @@ func sidebarBackground(dark bool) ui.Color {
 	if dark {
 		return ui.Hex("#111111")
 	}
-	return ui.Hex("#fafafa")
+	return ui.Hex("#f5f5f5")
 }
 
 func cardBackground(dark bool) ui.Color {
 	if dark {
-		return ui.Hex("#1c1c1c")
+		return ui.Hex("#1d1d1d")
 	}
 	return ui.Hex("#ffffff")
 }
 
 func cardSubtleBackground(dark bool) ui.Color {
 	if dark {
-		return ui.Hex("#181818")
+		return ui.Hex("#191919")
 	}
-	return ui.Hex("#f7f7f7")
+	return ui.Hex("#f5f5f5")
 }
 
 func dividerColor(dark bool) ui.Color {
 	if dark {
+		return ui.Hex("#252525")
+	}
+	return ui.Hex("#ededed")
+}
+
+func pillBackground(dark bool) ui.Color {
+	if dark {
 		return ui.Hex("#282828")
 	}
-	return ui.Hex("#ebebef")
+	return ui.Hex("#efefef")
+}
+
+func dangerSurface(dark bool) ui.Color {
+	if dark {
+		return ui.RGBA(229, 72, 77, 0.12)
+	}
+	return ui.Hex("#fef2f2")
+}
+
+func dangerBorder(dark bool) ui.Color {
+	if dark {
+		return ui.RGBA(229, 72, 77, 0.32)
+	}
+	return ui.Hex("#fecaca")
+}
+
+func successSurface(dark bool) ui.Color {
+	if dark {
+		return ui.RGBA(76, 195, 138, 0.12)
+	}
+	return ui.Hex("#f0fdf4")
+}
+
+func successBorder(dark bool) ui.Color {
+	if dark {
+		return ui.RGBA(76, 195, 138, 0.30)
+	}
+	return ui.Hex("#bbf7d0")
 }
 
 func sidebarTheme(t *ui.Theme) *ui.Theme {

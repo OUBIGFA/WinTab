@@ -91,12 +91,15 @@ func TestShortcutFieldCaptureEditAndTab(t *testing.T) {
 	_ = changed
 }
 
-func TestMonochromeThemeHasZeroChroma(t *testing.T) {
+func TestThemePaletteKeepsNeutralChrome(t *testing.T) {
+	chroma := func(col ui.Color) int {
+		hi := max(int(col.R), max(int(col.G), int(col.B)))
+		lo := min(int(col.R), min(int(col.G), int(col.B)))
+		return hi - lo
+	}
 	checkAchromatic := func(label string, col ui.Color) {
 		t.Helper()
-		hi := max(col.R, max(col.G, col.B))
-		lo := min(col.R, min(col.G, col.B))
-		if hi-lo > 2 {
+		if chroma(col) > 2 {
 			t.Errorf("%s is not monochrome: %+v", label, col)
 		}
 	}
@@ -133,11 +136,20 @@ func TestMonochromeThemeHasZeroChroma(t *testing.T) {
 			{"InactiveAccent", entry.theme.InactiveAccent},
 			{"Selection", entry.theme.Selection},
 			{"Focus", entry.theme.Focus},
+		} {
+			checkAchromatic(entry.name+"."+color.label, color.val)
+		}
+		for _, color := range []struct {
+			label string
+			val   ui.Color
+		}{
 			{"Danger", entry.theme.Danger},
 			{"Warning", entry.theme.Warning},
 			{"Success", entry.theme.Success},
 		} {
-			checkAchromatic(entry.name+"."+color.label, color.val)
+			if chroma(color.val) <= 24 {
+				t.Errorf("%s.%s lost its status hue: %+v", entry.name, color.label, color.val)
+			}
 		}
 	}
 }
