@@ -12,9 +12,6 @@ func (m *uiModel) view(c *ui.Context) {
 	dark := m.dark()
 	t := appTheme(c, dark)
 	c.SetTheme(t)
-	if m.heading.Focused(c) && m.focusHeading {
-		m.focusHeading = false
-	}
 
 	cp := m.copy()
 	width, _ := c.Size()
@@ -237,14 +234,8 @@ func (m *uiModel) renderWorkspace(c *ui.Context, cp copyCatalog, current navEntr
 				return
 			}
 
-			// Page header
-			ui.Column(c.Key("page-header")).Gap(4).Margin(0, 0, 18, 0).Children(func() {
-				h1 := ui.Text(c, current.label).FontSize(20).FontWeight(600).
-					Role(ui.RoleHeading).Level(1).Focusable().TabStop(false).Bind(&m.heading)
-				if m.focusHeading {
-					h1.Focus(ui.FocusOptions{PreventScroll: true})
-					m.focusHeading = false
-				}
+			// Page introduction
+			ui.Column(c.Key("page-header")).Margin(0, 0, 18, 0).Children(func() {
 				ui.Text(c, current.intro).FontSize(13).TextColor(c.Theme().TextMuted)
 			})
 

@@ -172,9 +172,12 @@ func TestAllSectionsNavigationAccessibilityAndAlignment(t *testing.T) {
 				if err := tt.Click(nav.label); err != nil {
 					t.Fatalf("%s/%s click %q: %v", lang, theme, nav.label, err)
 				}
-				h1, ok := tt.AccessByRole(ui.RoleHeading, nav.label)
-				if !ok || h1.Bounds.W == 0 {
-					t.Fatalf("%s/%s missing H1 for %q", lang, theme, nav.label)
+				if _, ok := tt.AccessByRole(ui.RoleHeading, nav.label); ok {
+					t.Fatalf("%s/%s still has a page heading for %q", lang, theme, nav.label)
+				}
+				intro, ok := tt.AccessByRole(ui.RoleText, nav.intro)
+				if !ok || intro.Bounds.W == 0 {
+					t.Fatalf("%s/%s missing page intro for %q", lang, theme, nav.label)
 				}
 				for _, acc := range tt.AccessAll() {
 					if (acc.Role == ui.RoleButton || acc.Role == ui.RoleSwitch || acc.Role == ui.RoleCheckBox || acc.Role == ui.RoleTextField) && acc.Name == "" {
@@ -188,15 +191,15 @@ func TestAllSectionsNavigationAccessibilityAndAlignment(t *testing.T) {
 			if err := tt.Click(cp.Explorer); err != nil {
 				t.Fatal(err)
 			}
-			h1, ok := tt.AccessByRole(ui.RoleHeading, cp.Explorer)
+			intro, ok := tt.AccessByRole(ui.RoleText, cp.ExplorerIntro)
 			if !ok {
-				t.Fatal("missing heading at 1440x900")
+				t.Fatal("missing page intro at 1440x900")
 			}
 			// Sidebar is 224 DIP, workspace = 1216 DIP, MaxWidth = 840 DIP, inner padding = 36 DIP:
-			// page box left inside workspace = (1216 - 840)/2 = 188; heading starts at 224 + 188 + 36 = 448.
+			// page box left inside workspace = (1216 - 840)/2 = 188; intro starts at 224 + 188 + 36 = 448.
 			wantLeft := float32(224 + (1216-840)/2 + 36)
-			if math.Abs(float64(h1.Bounds.X-wantLeft)) > 2 {
-				t.Errorf("%s/%s 1440x900 heading X=%.1f, want centered near %.1f", lang, theme, h1.Bounds.X, wantLeft)
+			if math.Abs(float64(intro.Bounds.X-wantLeft)) > 2 {
+				t.Errorf("%s/%s 1440x900 intro X=%.1f, want centered near %.1f", lang, theme, intro.Bounds.X, wantLeft)
 			}
 
 			// Verify compact width switches cleanly to RoleTab strip without missing navigation

@@ -38,8 +38,6 @@ type uiModel struct {
 	detailsOpen     bool
 	groupCapture    shortcutCapture
 	tabCapture      shortcutCapture
-	heading         ui.Handle
-	focusHeading    bool
 	workspaceScroll ui.ScrollState
 	systemDark      bool // the desktop's appearance at the start of the current frame
 	actions         uiActions
@@ -124,7 +122,6 @@ func (m *uiModel) navigate(next string) {
 	}
 	m.section = next
 	m.workspaceScroll.Y = 0
-	m.focusHeading = true
 }
 
 func (m *uiModel) dirty() bool {
