@@ -523,19 +523,22 @@ public partial class ExplorerWatcher
             if (_captureSessions && _restoringSessionWindows.TryGetValue(windowInfo.Identity, out var attempt) &&
                 attempt.InitialTab == windowInfo.TabIdentity)
                 attempt.InitialTabNavigated();
-            if (!string.IsNullOrWhiteSpace(location))
+            // Virtual namespaces such as Home, This PC, Gallery, Recycle Bin and Control Panel fire
+            // NavigateComplete2 with an empty URL. Resolve the live path (or clear stale cache) so tab
+            // reuse never mistakes a navigated-away tab for its previous filesystem folder.
+            var normalized = !string.IsNullOrWhiteSpace(location)
+                ? Helper.NormalizeLocation(location)
+                : TryGetLocation(window);
+            windowInfo.Location = normalized;
+            if (_captureSessions && !string.IsNullOrWhiteSpace(normalized))
             {
-                windowInfo.Location = Helper.NormalizeLocation(location);
-                if (_captureSessions)
+                if (ExplorerLocationPolicy.IsControlPanel(normalized))
                 {
-                    if (ExplorerLocationPolicy.IsControlPanel(windowInfo.Location))
-                    {
-                        _sessionTracker.Forget(windowInfo.Identity);
-                        _sessionWindows.TryRemove(new KeyValuePair<nint, WindowIdentity>(windowInfo.Identity.Handle, windowInfo.Identity));
-                    }
-                    else
-                        _sessionTracker.UpdateLocation(windowInfo.Identity, windowInfo.TabIdentity, windowInfo.Location);
+                    _sessionTracker.Forget(windowInfo.Identity);
+                    _sessionWindows.TryRemove(new KeyValuePair<nint, WindowIdentity>(windowInfo.Identity.Handle, windowInfo.Identity));
                 }
+                else
+                    _sessionTracker.UpdateLocation(windowInfo.Identity, windowInfo.TabIdentity, normalized);
             }
             windowInfo.SelectedItems = null;
             _selectionWork.Request();

@@ -63,6 +63,7 @@ internal static class UnitTestRunner
             .Concat(RegistryManagerTests.All())
             .Concat(RecycleBinOpenRegistrationTests.All())
             .Concat(ThemeManagerTests.All())
+            .Concat(TrayIconHostTests.All())
             .Concat(HookManagerTests.All())
             .Concat(BackgroundWorkTests.All())
             .Concat(BufferedDiagnosticLogTests.All())

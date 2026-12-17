@@ -9,7 +9,16 @@ namespace WinTab.Hooks;
 
 public partial class ExplorerWatcher
 {
+    private sealed record PendingNativeFocus(
+        WindowIdentity Parent,
+        WindowIdentity Tab,
+        WindowIdentity View,
+        uint EventTime,
+        int HookGeneration,
+        int LastSelection);
+
     private ExplorerNativeFocusActivation? _nativeForegroundActivation;
+    private PendingNativeFocus? _pendingNativeFocus;
 
     private void ObserveNativeForegroundActivation(nint window, uint eventTime)
     {
@@ -20,6 +29,27 @@ public partial class ExplorerWatcher
             ? new ExplorerNativeFocusActivation(WindowIdentity.Capture(window), eventTime, inputTime)
             : null;
         Volatile.Write(ref _nativeForegroundActivation, activation);
+
+        var pending = Interlocked.Exchange(ref _pendingNativeFocus, null);
+        if (pending == null || activation == null)
+            return;
+
+        const uint pendingFocusWindowMs = 250;
+        if (pending.Parent.Handle != window || !pending.Parent.IsCurrent || !pending.Tab.IsCurrent || !pending.View.IsCurrent ||
+            pending.HookGeneration != _hookGeneration ||
+            pending.LastSelection != Volatile.Read(ref _ignoreNativeFocusThrough) ||
+            unchecked(eventTime - pending.EventTime) > pendingFocusWindowMs ||
+            WinApi.GetParent(pending.Tab.Handle) != window || GetActiveTabHandle(window) == pending.Tab.Handle)
+            return;
+
+        try
+        {
+            _ = TryActivateNativeFocusedTabAsync(pending.View.Handle, eventTime, allowDefer: false);
+        }
+        catch (Exception exception) when (exception is ObjectDisposedException or InvalidOperationException or TaskSchedulerException)
+        {
+            ExplorerDebugLog.Write($"Deferred native file-location focus could not be scheduled: {exception.Message}");
+        }
     }
 
     /// <summary>
@@ -27,7 +57,7 @@ public partial class ExplorerWatcher
     /// a new window. Follow native focus notifications, including the brief toolbar handoff on activation,
     /// not changes to background file selections.
     /// </summary>
-    private Task TryActivateNativeFocusedTabAsync(nint view, uint eventTime)
+    private Task TryActivateNativeFocusedTabAsync(nint view, uint eventTime, bool allowDefer = true)
     {
         if (!CanReuseDesktopFolder || !WinApi.IsWindowHasClassName(view, "DirectUIHWND"))
             return Task.CompletedTask;
@@ -42,6 +72,25 @@ public partial class ExplorerWatcher
         var parent = WinApi.GetParent(tab);
         if (GetActiveTabHandle(parent) == tab)
             return Task.CompletedTask;
+
+        if (allowDefer)
+        {
+            var foreground = WinApi.GetForegroundWindow();
+            if (foreground != parent && WinApi.GetAncestor(foreground, WinApi.GA_ROOT) != parent)
+            {
+                // SHOpenFolderAndSelectItems can emit focus on the background tab's view right before
+                // SetForegroundWindow delivers EVENT_SYSTEM_FOREGROUND for the frame.
+                Volatile.Write(ref _pendingNativeFocus, new PendingNativeFocus(
+                    WindowIdentity.Capture(parent),
+                    WindowIdentity.Capture(tab),
+                    WindowIdentity.Capture(view),
+                    eventTime,
+                    _hookGeneration,
+                    Volatile.Read(ref _ignoreNativeFocusThrough)));
+                ExplorerDebugLog.Write($"Native file-location focus deferred hwnd={parent} tab={tab} reason=awaiting-foreground");
+                return Task.CompletedTask;
+            }
+        }
 
         var activation = Volatile.Read(ref _nativeForegroundActivation);
         var usedActivationHandoff = false;

@@ -1,6 +1,8 @@
 using System;
+using System.Drawing;
 using System.Windows;
 using System.Windows.Controls;
+using Hardcodet.Wpf.TaskbarNotification;
 using WinTab.Helpers;
 using WinTab.Hooks;
 using WinTab.Managers;
@@ -8,11 +10,92 @@ using WinTab.UI.Localization;
 
 namespace WinTab.UI.Views.Controls;
 
+internal interface ITrayIconSurface : IDisposable
+{
+    string ToolTipText { set; }
+    void ShowBalloonTip(string title, string message, BalloonIcon symbol);
+}
+
+/// <summary>
+/// Creates the underlying tray icon only while visible and disposes it when hidden.
+/// Hardcodet.NotifyIcon.Wpf recreates its Win32 icon on every TaskbarCreated broadcast
+/// without checking Visibility, so merely collapsing it lets Explorer restarts resurrect it.
+/// </summary>
+internal sealed class TrayIconHost : IDisposable
+{
+    private readonly Func<ITrayIconSurface> _createSurface;
+    private readonly Action? _beforeHide;
+    private ITrayIconSurface? _surface;
+    private string _toolTipText = string.Empty;
+    private bool _disposed;
+
+    public TrayIconHost(Func<ITrayIconSurface> createSurface, Action? beforeHide = null)
+    {
+        _createSurface = createSurface;
+        _beforeHide = beforeHide;
+    }
+
+    public bool IsActive => _surface != null;
+
+    public void SetVisible(bool visible)
+    {
+        if (_disposed)
+            return;
+
+        if (visible)
+        {
+            if (_surface != null)
+                return;
+            _surface = _createSurface();
+            _surface.ToolTipText = _toolTipText;
+            return;
+        }
+
+        DestroySurface();
+    }
+
+    public void SetToolTipText(string text)
+    {
+        _toolTipText = text;
+        if (_surface != null)
+            _surface.ToolTipText = text;
+    }
+
+    public bool TryShowBalloonTip(string title, string message, BalloonIcon symbol)
+    {
+        if (_disposed || _surface == null)
+            return false;
+        _surface.ShowBalloonTip(title, message, symbol);
+        return true;
+    }
+
+    public void Dispose()
+    {
+        if (_disposed)
+            return;
+        _disposed = true;
+        DestroySurface();
+    }
+
+    private void DestroySurface()
+    {
+        var surface = _surface;
+        if (surface == null)
+            return;
+        _surface = null;
+        _beforeHide?.Invoke();
+        surface.Dispose();
+    }
+}
+
 public partial class SystemTrayIcon : UserControl, IDisposable
 {
     private readonly HookManager _hookManager;
     private readonly Action _showWindowAction;
     private readonly Action _exitAction;
+    private readonly ContextMenu _contextMenu;
+    private readonly Icon? _icon;
+    private readonly TrayIconHost _trayHost;
     private bool _disposed;
 
     /// <summary>
@@ -28,8 +111,14 @@ public partial class SystemTrayIcon : UserControl, IDisposable
         _hookManager = hookManager;
         _showWindowAction = showWindowAction;
         _exitAction = exitAction;
+        _contextMenu = TrayContextMenu;
+        // Detach from the UserControl so TaskbarIcon can own and release the shared menu cleanly.
+        ContextMenu = null;
+        _icon = Helper.GetIcon();
+        _trayHost = new TrayIconHost(
+            () => new NativeTrayIconSurface(_icon, _contextMenu, OnNotifyIconDoubleClick),
+            () => _contextMenu.IsOpen = false);
 
-        TrayIcon.Icon = Helper.GetIcon();
         ApplyLanguage();
 
         OpenSettingsMenu.Click += (_, _) => _showWindowAction();
@@ -56,7 +145,7 @@ public partial class SystemTrayIcon : UserControl, IDisposable
 
     public void ApplyLanguage()
     {
-        TrayIcon.ToolTipText = UiStrings.TrayTooltip;
+        _trayHost.SetToolTipText(UiStrings.TrayTooltip);
         OpenSettingsMenu.Header = UiStrings.TrayOpen;
         WindowHookMenu.Header = UiStrings.TrayWindowHook;
         ReuseTabsMenu.Header = UiStrings.TrayReuseTabs;
@@ -77,6 +166,9 @@ public partial class SystemTrayIcon : UserControl, IDisposable
 
     public void RefreshState()
     {
+        if (_disposed)
+            return;
+
         WindowHookMenu.IsChecked = SettingsManager.IsWindowHookActive;
         ReuseTabsMenu.IsChecked = SettingsManager.ReuseTabs;
         DoubleClickCloseMenu.IsChecked = SettingsManager.DoubleClickCloseTab;
@@ -92,15 +184,16 @@ public partial class SystemTrayIcon : UserControl, IDisposable
         StartupMenu.IsChecked = RegistryManager.IsStartupEnabled;
         AutoUpdateMenu.IsChecked = SettingsManager.AutoUpdate;
         ShowTrayIconMenu.IsChecked = SettingsManager.ShowTrayIcon;
-        TrayIcon.Visibility = SettingsManager.ShowTrayIcon ? Visibility.Visible : Visibility.Collapsed;
+        _trayHost.SetVisible(SettingsManager.ShowTrayIcon);
     }
 
     private void SessionCommandFinished(SessionCommandResult result)
     {
         // Successful recovery is already visible in Explorer; avoid stealing focus with a success dialog.
         if (_disposed || result == SessionCommandResult.Completed) return;
-        if (SettingsManager.ShowTrayIcon)
-            TrayIcon.ShowBalloonTip(UiStrings.RecoveryTitle, UiStrings.SessionResult(result), Hardcodet.Wpf.TaskbarNotification.BalloonIcon.Info);
+        if (SettingsManager.ShowTrayIcon &&
+            _trayHost.TryShowBalloonTip(UiStrings.RecoveryTitle, UiStrings.SessionResult(result), BalloonIcon.Info))
+            return;
         else
             MessageBox.Show(UiStrings.SessionResult(result), UiStrings.RecoveryTitle, MessageBoxButton.OK, MessageBoxImage.Information);
     }
@@ -123,7 +216,40 @@ public partial class SystemTrayIcon : UserControl, IDisposable
         _hookManager.SessionCommandFinished -= SessionCommandFinished;
         _hookManager.StateChanged -= RefreshState;
         _hookManager.ShellInitialized -= RefreshState;
-        TrayIcon.Dispose();
+        _trayHost.Dispose();
+        _icon?.Dispose();
         GC.SuppressFinalize(this);
+    }
+
+    private sealed class NativeTrayIconSurface : ITrayIconSurface
+    {
+        private readonly TaskbarIcon _taskbarIcon;
+        private readonly RoutedEventHandler _doubleClickHandler;
+
+        public NativeTrayIconSurface(Icon? icon, ContextMenu contextMenu, RoutedEventHandler doubleClickHandler)
+        {
+            _doubleClickHandler = doubleClickHandler;
+            _taskbarIcon = new TaskbarIcon
+            {
+                Icon = icon,
+                ContextMenu = contextMenu
+            };
+            _taskbarIcon.TrayMouseDoubleClick += _doubleClickHandler;
+        }
+
+        public string ToolTipText
+        {
+            set => _taskbarIcon.ToolTipText = value;
+        }
+
+        public void ShowBalloonTip(string title, string message, BalloonIcon symbol) =>
+            _taskbarIcon.ShowBalloonTip(title, message, symbol);
+
+        public void Dispose()
+        {
+            _taskbarIcon.TrayMouseDoubleClick -= _doubleClickHandler;
+            _taskbarIcon.ContextMenu = null;
+            _taskbarIcon.Dispose();
+        }
     }
 }

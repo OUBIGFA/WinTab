@@ -21,6 +21,33 @@ internal static class TabSelectionEngineTests
         yield return ("TabSelectionEngine selects an appended tab beyond the ninth position in background replay", SelectsBeyondNinth);
         yield return ("TabSelectionEngine cancellation sends no delayed selection after the current command", CancellationStopsCommands);
         yield return ("TabSelectionEngine stops probing indices when no switch takes effect", UnobservedSwitchStopsCycling);
+        yield return ("TabSelectionEngine waits for the trailing switch after a slow first step", SlowFirstStepWaitsForTrailingSwitch);
+    }
+
+    private static async Task SlowFirstStepWaitsForTrailingSwitch()
+    {
+        var fixture = new TabSelectionFixture([11, 22, 33, 44], activeIndex: 1);
+        var queue = new Queue<(int Index, long ReadyAt)>();
+        fixture.OnSelectByIndex = index =>
+        {
+            var now = Environment.TickCount64;
+            var delay = index == 0 ? 70 : 15;
+            var readyAt = queue.Count > 0 ? Math.Max(now + delay, queue.Last().ReadyAt + 15) : now + delay;
+            queue.Enqueue((index, readyAt));
+        };
+        fixture.OnGetActive = current =>
+        {
+            var now = Environment.TickCount64;
+            while (queue.Count > 0 && now >= queue.Peek().ReadyAt)
+                fixture.SetActiveIndex(queue.Dequeue().Index);
+            return fixture.GetActiveSnapshot();
+        };
+
+        var selected = await TabSelectionEngine.CycleToTabAsync(44, fixture.GetTabs, fixture.GetActive,
+            fixture.SendSelectByIndex, totalTimeoutMs: 1_000, pollSleepMs: 5, firstStepTimeoutMs: 20);
+
+        Check.That(selected && fixture.GetActive() == 44,
+            "A slow index-zero command must not cause the final queued tab switch to be abandoned.");
     }
 
     private static async Task UnobservedSwitchStopsCycling()

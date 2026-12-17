@@ -160,8 +160,14 @@ public partial class ExplorerWatcher
                         windowHandle = WinApi.GetParent(existingTab);
                         if (existingWindow == null || !TryGetTrackedEntry(existingWindow, out var entry))
                             return false;
-                        bool AtRequestedFolder() => IsCurrentWindow(existingWindow, entry.Value) &&
-                            IsCurrentTab(entry.Value, existingTab) && AreLocationsEquivalent(entry.Value.Location ?? "", windowToOpen.Location);
+                        bool AtRequestedFolder()
+                        {
+                            if (!IsCurrentWindow(existingWindow, entry.Value) || !IsCurrentTab(entry.Value, existingTab))
+                                return false;
+                            if (TryReadLiveLocation(existingWindow, out var liveLocation) && !string.IsNullOrWhiteSpace(liveLocation))
+                                entry.Value.Location = liveLocation;
+                            return AreLocationsEquivalent(entry.Value.Location ?? "", windowToOpen.Location);
+                        }
                         if (!await WaitForTabReadyAsync(existingWindow, AtRequestedFolder) ||
                             !await SelectTabByHandle(windowHandle, existingTab))
                             return false;

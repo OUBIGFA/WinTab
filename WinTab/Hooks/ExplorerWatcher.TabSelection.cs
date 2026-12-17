@@ -84,24 +84,45 @@ public partial class ExplorerWatcher
                 return targetPidl != 0 && _shellPathComparer.IsEquivalent(left, right, targetPidl);
             }
 
-            if (!ExplorerTabReuseMatcher.TryFind(targetPath, candidates, AreEquivalent, out var matchedTabHandle))
-                return false;
-
-            lock (_windowEntryDictLock)
+            while (candidates.Count > 0)
             {
-                if (!_windowEntryDict.TryGetValue(matchedTabHandle, out foundWindow) || foundWindow == null)
+                if (!ExplorerTabReuseMatcher.TryFind(targetPath, candidates, AreEquivalent, out var matchedTabHandle))
                     return false;
-                if (!_windowEntryDict.TryGetValue(foundWindow, out WindowInfo? info) ||
-                    !IsCurrentWindow(foundWindow, info) || !IsCurrentTab(info, matchedTabHandle) ||
-                    IsMergeSourceWindow(info.Identity.Handle) || IsControlPanelWindow(info.Identity.Handle))
-                    return false;
-                var owner = candidateOwners[matchedTabHandle];
-                if (!ReferenceEquals(foundWindow, owner.Window) || !ReferenceEquals(info, owner.Info) || !owner.TabIdentity.IsCurrent)
-                    return false;
+
+                WindowInfo? matchedInfo;
+                lock (_windowEntryDictLock)
+                {
+                    if (!_windowEntryDict.TryGetValue(matchedTabHandle, out foundWindow) || foundWindow == null)
+                        return false;
+                    if (!_windowEntryDict.TryGetValue(foundWindow, out matchedInfo) ||
+                        !IsCurrentWindow(foundWindow, matchedInfo) || !IsCurrentTab(matchedInfo, matchedTabHandle) ||
+                        IsMergeSourceWindow(matchedInfo.Identity.Handle) || IsControlPanelWindow(matchedInfo.Identity.Handle))
+                        return false;
+                    var owner = candidateOwners[matchedTabHandle];
+                    if (!ReferenceEquals(foundWindow, owner.Window) || !ReferenceEquals(matchedInfo, owner.Info) || !owner.TabIdentity.IsCurrent)
+                        return false;
+                }
+
+                // Confirm the single matched tab's live location so a stale cache entry never hijacks
+                // a folder open into a tab that navigated elsewhere, while transient COM errors still
+                // keep cached reuse working.
+                if (TryReadLiveLocation(foundWindow, out var liveLocation) && !string.IsNullOrWhiteSpace(liveLocation))
+                {
+                    matchedInfo.Location = liveLocation;
+                    if (!AreEquivalent(targetPath, liveLocation))
+                    {
+                        ExplorerDebugLog.Write($"Tab reuse skipped stale cache tab={matchedTabHandle} live={liveLocation} target={targetPath}");
+                        candidates.RemoveAll(candidate => candidate.TabHandle == matchedTabHandle);
+                        foundWindow = null;
+                        continue;
+                    }
+                }
+
+                tabHandle = matchedTabHandle;
+                return true;
             }
 
-            tabHandle = matchedTabHandle;
-            return true;
+            return false;
         }
         catch (COMException exception) when (!IsDisconnectedShell(exception))
         {

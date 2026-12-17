@@ -29,6 +29,7 @@ internal static class TabSelectionEngine
 
         var startedAt = Environment.TickCount64;
         var globalDeadline = startedAt + totalTimeoutMs;
+        var delayedFirstStep = false;
 
         for (var i = 0; i < tabs.Length; i++)
         {
@@ -49,6 +50,7 @@ internal static class TabSelectionEngine
             // Index zero may already be active. Every subsequent index must change the active HWND
             // before another switch is queued; a slow Explorer keeps the remaining selection budget.
             var stepDeadline = i == 0 ? Math.Min(globalDeadline, Environment.TickCount64 + firstStep) : globalDeadline;
+            var observedChange = false;
             while (Environment.TickCount64 < stepDeadline)
             {
                 if (cancellationToken.IsCancellationRequested)
@@ -59,9 +61,34 @@ internal static class TabSelectionEngine
                     return true;
 
                 if (observed != previousTab && observed != 0)
+                {
+                    observedChange = true;
                     break;
+                }
 
                 await Task.Delay(pollSleepMs, cancellationToken).ConfigureAwait(false);
+            }
+
+            if (i == 0 && !observedChange)
+                delayedFirstStep = true;
+        }
+
+        // If index zero took longer than firstStepTimeoutMs, each later step may have observed the
+        // previous queued switch while its own command was still in flight. Wait for the trailing switch.
+        if (delayedFirstStep)
+        {
+            var settledTab = getActiveTab();
+            while (settledTab != targetTab && Environment.TickCount64 < globalDeadline)
+            {
+                if (cancellationToken.IsCancellationRequested)
+                    return false;
+
+                await Task.Delay(pollSleepMs, cancellationToken).ConfigureAwait(false);
+                var observed = getActiveTab();
+                if (observed == targetTab)
+                    return true;
+                if (observed != settledTab && observed != 0)
+                    break;
             }
         }
 

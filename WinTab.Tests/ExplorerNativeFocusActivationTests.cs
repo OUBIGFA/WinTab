@@ -20,6 +20,7 @@ internal static class ExplorerNativeFocusActivationTests
         yield return ("activation focus rejects another frame's input site", RejectsAnotherFrame);
         yield return ("activation focus rejects an expired window identity", RejectsRetiredWindow);
         yield return ("activation focus does not guess when native focus is unavailable", RejectsMissingFocus);
+        yield return ("background tab focus before foreground is deferred until its frame activates", DefersFocusBeforeForeground);
     }
 
     private static Task AcceptsToolbarFocus(string className) => ExplorerTabLifetimeTests.WithFixture(fixture =>
@@ -94,4 +95,22 @@ internal static class ExplorerNativeFocusActivationTests
             "Missing focus provides no evidence of a toolbar handoff.");
         return Task.CompletedTask;
     });
+
+    private static Task DefersFocusBeforeForeground() => ExplorerTabLifetimeTests.WithFixture(async fixture =>
+    {
+        fixture.EnableMerging();
+        fixture.Window.SetActive(0);
+        var backgroundView = fixture.Window.CreateFolderView(1);
+        var pendingField = typeof(ExplorerWatcher).GetField("_pendingNativeFocus",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+
+        await (Task)fixture.Invoke("TryActivateNativeFocusedTabAsync", backgroundView, 1_000u, true)!;
+        Check.That(pendingField.GetValue(fixture.Watcher) != null,
+            "Background-tab focus arriving before its frame reaches foreground must be held briefly instead of dropped.");
+
+        // Activating a different window must clear the deferred focus without scheduling a switch.
+        fixture.Invoke("ObserveNativeForegroundActivation", (nint)0, 1_050u);
+        Check.That(pendingField.GetValue(fixture.Watcher) == null,
+            "An unrelated foreground activation must clear any pending background-tab focus.");
+    }, tabCount: 2);
 }

@@ -41,14 +41,20 @@ public partial class ExplorerWatcher
     }
     private static string TryGetLocation(InternetExplorer window)
     {
+        return TryReadLiveLocation(window, out var location) ? location : string.Empty;
+    }
+    private static bool TryReadLiveLocation(InternetExplorer window, out string location)
+    {
         try
         {
-            return GetLocation(window);
+            location = GetLocation(window);
+            return true;
         }
         catch (COMException exception) when (!IsDisconnectedShell(exception))
         {
             ExplorerDebugLog.Write($"Tab location temporarily unavailable error={exception.HResult:X8}");
-            return string.Empty;
+            location = string.Empty;
+            return false;
         }
     }
     private static nint SafeGetWindowHandle(InternetExplorer window)

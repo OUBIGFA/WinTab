@@ -42,6 +42,8 @@ internal static class ExplorerDirectTabTests
         yield return ("a blocked merge target receives no delayed tab switches", BlockedTargetIsLeftAlone);
         yield return ("registration restores the original folder when the target cannot switch", RegistrationKeepsSource);
         yield return ("failed merge cleanup preserves the active tab and a background tab", BackgroundTabIsNotClosed);
+        yield return ("empty navigation URL refreshes cached location so virtual folders do not stay stale", EmptyNavigationClearsStaleLocation);
+        yield return ("stale cached tab location is rejected by live check and falls through to a real match", StaleCachedTabFallsThrough);
     }
 
     private static Task PreloadedFrameDoesNotAnswerRequest() => ExplorerTabLifetimeTests.WithFixture(async fixture =>
@@ -323,6 +325,53 @@ internal static class ExplorerDirectTabTests
         Check.That(target.IsCurrent && frame.CloseTabCommandCount == 0 && frame.ActiveTab == frame.TabAt(0),
             "Explorer can apply a background close to the active file view; preserve both tabs on uncertain activation.");
     });
+
+    private static Task EmptyNavigationClearsStaleLocation() => ExplorerTabLifetimeTests.WithFixture(fixture =>
+    {
+        typeof(ExplorerWatcher).GetField("_selectionWork",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .SetValue(fixture.Watcher, new CoalescingAsyncWork(() => Task.CompletedTask));
+        var liveUrl = "file:///C:/WinTab-lifetime";
+        var browser = fixture.AddBrowser(out var info, fixture.Window.FirstTab, locationUrl: () => liveUrl);
+        fixture.Invoke("HookWindowEvents", browser, info);
+        Check.Equal(Fixture.Location, info.Location, "Initial location must match the tracked folder.");
+
+        // Virtual namespaces such as Home or This PC fire NavigateComplete2 with an empty URL.
+        liveUrl = string.Empty;
+        var handler = (Delegate)typeof(WindowInfo).GetProperty("OnNavigateHandler")!.GetValue(info)!;
+        handler.DynamicInvoke(browser, string.Empty);
+
+        Check.Equal(string.Empty, info.Location,
+            "Navigating to a virtual folder with an empty URL must clear the stale previous folder path.");
+        return Task.CompletedTask;
+    }, tabCount: 1);
+
+    private static Task StaleCachedTabFallsThrough() => ExplorerTabLifetimeTests.WithFixture(fixture =>
+    {
+        var staleTab = fixture.Window.TabAt(0);
+        var realTab = fixture.Window.TabAt(1);
+        fixture.AddBrowser(out var staleInfo, staleTab, locationUrl: () => "file:///C:/Navigated-Elsewhere");
+        fixture.AddBrowser(out var realInfo, realTab, locationUrl: () => "file:///C:/WinTab-lifetime");
+        staleInfo.Location = Fixture.Location;
+        realInfo.Location = @"C:\Other-Folder";
+
+        var searchMethod = typeof(ExplorerWatcher).GetMethod("TrySearchForTab",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        object?[] args = [Fixture.Location, (nint)0, (nint)0, null];
+        var found = (bool)searchMethod.Invoke(fixture.Watcher, args)!;
+
+        Check.That(found, "Search must still find the real matching tab after rejecting a stale cache entry.");
+        Check.Equal(realTab, (nint)args[2]!, "Reuse must select the tab that actually holds the target folder.");
+        Check.Equal(@"C:\Navigated-Elsewhere", staleInfo.Location, "The stale tab's cached location must be refreshed.");
+
+        // When no tab actually holds the requested folder, search must return false instead of reusing the stale tab.
+        realInfo.Location = @"C:\Other-Folder";
+        var noMatchArgs = new object?[] { @"C:\Brand-New-Folder", (nint)0, (nint)0, null };
+        staleInfo.Location = @"C:\Brand-New-Folder";
+        Check.That(!(bool)searchMethod.Invoke(fixture.Watcher, noMatchArgs)!,
+            "A stale cached path must not hijack reuse when no tab actually shows the folder.");
+        return Task.CompletedTask;
+    }, tabCount: 2);
 
     private static Task<bool> Activate(Fixture fixture, RemoteExplorerFrame frame, nint tab, int index) =>
         (Task<bool>)fixture.Invoke("ActivateAppendedTabAsync", frame.Handle, WindowIdentity.Capture(frame.Handle),
